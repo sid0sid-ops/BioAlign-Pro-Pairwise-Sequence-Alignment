@@ -62,6 +62,7 @@ export function normalizeAlignmentParams(arg1, ...rest) {
             wordSize: arg1.wordSize ? Number(arg1.wordSize) : null,
             thresholdT: arg1.thresholdT ? Number(arg1.thresholdT) : null,
             xDropoff: arg1.xDropoff ? Number(arg1.xDropoff) : null,
+            endGapOptions: arg1.endGapOptions || null,
             onProgress: arg1.onProgress || null
         };
     }
@@ -79,10 +80,11 @@ export function normalizeAlignmentParams(arg1, ...rest) {
         algoType: rest[8] || 'global',
         databaseSize: rest[9] ?? null,
         expectThresh: rest[10] ?? null,
-        wordSize: rest[11] ? Number(rest[11]) : null,
-        thresholdT: rest[12] ? Number(rest[12]) : null,
-        xDropoff: rest[13] ? Number(rest[13]) : null,
-        onProgress: rest[14] || null
+        onProgress: typeof rest[11] === 'function' ? rest[11] : null,
+        endGapOptions: typeof rest[11] === 'object' && rest[11] !== null ? rest[11] : rest[12] || null,
+        wordSize: rest[11] && typeof rest[11] !== 'object' && typeof rest[11] !== 'function' ? Number(rest[11]) : rest[12]?.wordSize ?? null,
+        thresholdT: rest[12] && typeof rest[12] !== 'object' ? Number(rest[12]) : null,
+        xDropoff: rest[13] ? Number(rest[13]) : null
     };
 }
 
@@ -104,10 +106,12 @@ export function runAlignmentSync(arg1, ...rest) {
         databaseSize,
         expectThresh,
         onProgress,
-        wordSize,
+        endGapOptions,
+        wordSize: rawWordSize,
         thresholdT,
         xDropoff
     } = params;
+    const wordSize = rawWordSize ?? endGapOptions?.wordSize ?? null;
 
     const isLocal = algoType === 'local' || algoType === 'blast';
     const strictMode = determineMode(seqType, isLocal, gapMath, matrixName);
@@ -120,6 +124,15 @@ export function runAlignmentSync(arg1, ...rest) {
 
     const openNum = parseFloat(gapOp) || Number(gapOp);
     const exNum = parseFloat(gapEx) || Number(gapEx);
+    const useCustomScores = matrixName === 'BLASTN' || matrixName === 'CUSTOM';
+    const effMatch =
+        useCustomScores && customMatch !== undefined && customMatch !== null && customMatch !== ''
+            ? Number(customMatch)
+            : undefined;
+    const effMismatch =
+        useCustomScores && customMismatch !== undefined && customMismatch !== null && customMismatch !== ''
+            ? Number(customMismatch)
+            : undefined;
 
     const algorithmFn = ALGORITHM_MAP[algoType] ?? smithWaterman;
     const result =
@@ -131,14 +144,25 @@ export function runAlignmentSync(arg1, ...rest) {
                   openNum,
                   exNum,
                   matrixName,
-                  customMatch,
-                  customMismatch,
+                  effMatch,
+                  effMismatch,
                   onProgress,
                   wordSize,
                   thresholdT,
                   xDropoff
               )
-            : algorithmFn(seq1, seq2, gapMath, openNum, exNum, matrixName, customMatch, customMismatch, onProgress);
+            : algorithmFn(
+                  seq1,
+                  seq2,
+                  gapMath,
+                  openNum,
+                  exNum,
+                  matrixName,
+                  effMatch,
+                  effMismatch,
+                  onProgress,
+                  endGapOptions
+              );
 
     const { dp, tb } = result;
     const cellCount = (dp.n + 1) * (dp.m + 1);
@@ -212,8 +236,13 @@ export function runAlignmentSync(arg1, ...rest) {
             gapModel: gapMath,
             gapOpen: openNum,
             gapExtend: exNum,
-            customMatch: customMatch,
-            customMismatch: customMismatch,
+            penalizeEndGaps: endGapOptions?.penalizeEndGaps ?? false,
+            endGapOpen: endGapOptions?.endGapOpen ?? openNum,
+            endGapExtend: endGapOptions?.endGapExtend ?? exNum,
+            seedHits: result.seedHits ?? result.blastStats?.seedHits ?? null,
+            wordSize: result.wordSize ?? result.blastStats?.wordSize ?? wordSize,
+            customMatch: effMatch,
+            customMismatch: effMismatch,
             timestamp: new Date().toISOString()
         },
         tracePath: sendVisual ? tb.tracePath : [],

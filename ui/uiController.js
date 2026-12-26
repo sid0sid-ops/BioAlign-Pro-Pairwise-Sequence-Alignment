@@ -51,7 +51,9 @@ export function initUIController() {
         'expectThreshold',
         'dbSize',
         'thresholdT',
-        'xDropoff'
+        'xDropoff',
+        'endGapOpen',
+        'endGapExtend'
     ];
     const bindAndListen = (id, action, paramKey, eventType = 'input') => {
         const el = document.getElementById(id);
@@ -78,6 +80,8 @@ export function initUIController() {
     bindAndListen('paramExpectThreshold', 'SET_PARAMETER', 'expectThreshold');
     bindAndListen('paramDbSize', 'SET_PARAMETER', 'dbSize');
     bindAndListen('paramGapMath', 'SET_GAP_MODE', null, 'change');
+    bindAndListen('paramEndGapOpen', 'SET_PARAMETER', 'endGapOpen');
+    bindAndListen('paramEndGapExtend', 'SET_PARAMETER', 'endGapExtend');
 
     // DNA Scoring Mode Toggle
     document.getElementById('scoringModeCustom')?.addEventListener('click', () => {
@@ -149,6 +153,26 @@ export function initUIController() {
         .getElementById('mobileMenuBtn')
         ?.addEventListener('click', () => document.getElementById('mobileMenu')?.classList.toggle('hidden'));
 
+    // Dismiss dropdown popups (#exportMenu, #mobileMenu) when clicking outside or pressing Escape
+    document.addEventListener('click', (e) => {
+        const exportWrap = document.getElementById('exportMenuWrapper');
+        const exportMenu = document.getElementById('exportMenu');
+        if (exportMenu && !exportMenu.classList.contains('hidden') && exportWrap && !exportWrap.contains(e.target)) {
+            exportMenu.classList.add('hidden');
+        }
+        const mobileMenu = document.getElementById('mobileMenu');
+        const mobileBtn = document.getElementById('mobileMenuBtn');
+        if (mobileMenu && !mobileMenu.classList.contains('hidden') && !mobileMenu.contains(e.target) && !mobileBtn?.contains(e.target)) {
+            mobileMenu.classList.add('hidden');
+        }
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            document.getElementById('exportMenu')?.classList.add('hidden');
+            document.getElementById('mobileMenu')?.classList.add('hidden');
+        }
+    });
+
     // Sequence Workspace interactions
     [1, 2].forEach((n) => {
         document.getElementById(`btnLoadEx${n}`)?.addEventListener('click', () => loadExample(n));
@@ -187,7 +211,9 @@ export function initUIController() {
         triggerRecomputePrompt();
     });
     document.getElementById('paramEndGaps')?.addEventListener('change', (e) => {
-        document.getElementById('endGapParams')?.classList.toggle('hidden', !e.target.checked);
+        const checked = Boolean(e.target.checked);
+        updateState('SET_PARAMETER', { key: 'penalizeEndGaps', value: checked });
+        document.getElementById('endGapParams')?.classList.toggle('hidden', !checked);
         triggerRecomputePrompt();
     });
 
@@ -255,6 +281,12 @@ function render(state, derivedUI) {
     setVal('paramExpectThreshold', state.parameters.expectThreshold);
     setVal('paramDbSize', state.parameters.dbSize ?? '');
     setVal('paramGapMath', state.gapMode);
+    setVal('paramEndGapOpen', state.parameters.endGapOpen ?? 10);
+    setVal('paramEndGapExtend', state.parameters.endGapExtend ?? 0.5);
+    const endGapsChk = document.getElementById('paramEndGaps');
+    if (endGapsChk) endGapsChk.checked = Boolean(state.parameters.penalizeEndGaps);
+    const endGapParamsEl = document.getElementById('endGapParams');
+    if (endGapParamsEl) endGapParamsEl.classList.toggle('hidden', !state.parameters.penalizeEndGaps || !visibility.endGaps);
 
     // Update Slider UI Gradients
     const gapOpenEl = document.getElementById('paramGapOpen');

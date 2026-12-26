@@ -28,12 +28,18 @@ export function buildDPMatrix(
     matrixName,
     customMatch,
     customMismatch,
-    onProgress = null
+    onProgress = null,
+    endGapOptions = null
 ) {
     const n = s1.length;
     const m = s2.length;
     const W = m + 1;
     const sz = (n + 1) * W;
+
+    const penalizeEndGaps = endGapOptions?.penalizeEndGaps ?? false;
+    const rawEndGapOpen = endGapOptions?.endGapOpen !== undefined ? Number(endGapOptions.endGapOpen) : gapOp;
+    const endGapExtend = endGapOptions?.endGapExtend !== undefined ? Number(endGapOptions.endGapExtend) : gapEx;
+    const endGapOpen = gapMath === 'ncbi_affine' ? rawEndGapOpen + endGapExtend : rawEndGapOpen;
 
     const H = new Float64Array(sz);
     const TB = new Uint8Array(sz);
@@ -100,7 +106,7 @@ export function buildDPMatrix(
         const Ix = new Float64Array(sz);
         const Iy = new Float64Array(sz);
 
-        const openPenalty = gapOp;
+        const openPenalty = gapMath === 'ncbi_affine' ? gapOp + gapEx : gapOp;
         const extendPenalty = gapEx;
 
         M_mat[0] = 0;
@@ -118,7 +124,7 @@ export function buildDPMatrix(
                 TB[idx] = ALIGNMENT_TB.STOP;
             } else {
                 M_mat[idx] = NEG_INF;
-                Ix[idx] = -affineGapPenalty(i, openPenalty, extendPenalty); // Pure Needleman-Wunsch penalized end gap
+                Ix[idx] = penalizeEndGaps ? -affineGapPenalty(i, endGapOpen, endGapExtend) : 0;
                 Iy[idx] = NEG_INF;
                 H[idx] = Ix[idx];
                 const tbM = 0;
@@ -139,7 +145,7 @@ export function buildDPMatrix(
             } else {
                 M_mat[idx] = NEG_INF;
                 Ix[idx] = NEG_INF;
-                Iy[idx] = -affineGapPenalty(j, openPenalty, extendPenalty); // Pure Needleman-Wunsch penalized end gap
+                Iy[idx] = penalizeEndGaps ? -affineGapPenalty(j, endGapOpen, endGapExtend) : 0;
                 H[idx] = Iy[idx];
                 const tbM = 0;
                 const tbIx = 0;
@@ -162,27 +168,38 @@ export function buildDPMatrix(
                 const ixVal = Ix[diagI];
                 const iyVal = Iy[diagI];
                 let bestDiag = Math.max(mVal, ixVal, iyVal);
-                if (isLocal && bestDiag < 0) bestDiag = 0;
+                let tbM; // 0=M, 1=Ix, 2=Iy, 3=STOP (local zero-floor restart)
+                if (isLocal && bestDiag <= 0) {
+                    bestDiag = 0;
+                    tbM = 3;
+                } else if (bestDiag === mVal) {
+                    tbM = 0;
+                } else if (bestDiag === ixVal) {
+                    tbM = 1;
+                } else {
+                    tbM = 2;
+                }
 
                 const sc = getMatrixScore(s1[i - 1], s2[j - 1], matrixName, customMatch, customMismatch);
                 M_mat[idx] = bestDiag + sc;
 
-                let tbM; // Which matrix led to bestDiag?
-                if (bestDiag === mVal) tbM = 0;
-                else if (bestDiag === ixVal) tbM = 1;
-                else tbM = 2;
-
-                // Ix
-                const ixOpen = M_mat[upI] - openPenalty;
-                const ixExt = Ix[upI] - extendPenalty;
+                // Ix (trailing end gap when j === m in global mode)
+                const isTrailingX = !isLocal && j === m;
+                const xOpenCost = isTrailingX ? (penalizeEndGaps ? endGapOpen : 0) : openPenalty;
+                const xExtCost = isTrailingX ? (penalizeEndGaps ? endGapExtend : 0) : extendPenalty;
+                const ixOpen = M_mat[upI] - xOpenCost;
+                const ixExt = Ix[upI] - xExtCost;
                 let bestIx = Math.max(ixOpen, ixExt);
                 if (isLocal && bestIx < 0) bestIx = 0;
                 Ix[idx] = bestIx;
                 const tbIx = Ix[idx] === ixExt && ixExt >= ixOpen ? 1 : 0;
 
-                // Iy
-                const iyOpen = M_mat[leftI] - openPenalty;
-                const iyExt = Iy[leftI] - extendPenalty;
+                // Iy (trailing end gap when i === n in global mode)
+                const isTrailingY = !isLocal && i === n;
+                const yOpenCost = isTrailingY ? (penalizeEndGaps ? endGapOpen : 0) : openPenalty;
+                const yExtCost = isTrailingY ? (penalizeEndGaps ? endGapExtend : 0) : extendPenalty;
+                const iyOpen = M_mat[leftI] - yOpenCost;
+                const iyExt = Iy[leftI] - yExtCost;
                 let bestIy = Math.max(iyOpen, iyExt);
                 if (isLocal && bestIy < 0) bestIy = 0;
                 Iy[idx] = bestIy;

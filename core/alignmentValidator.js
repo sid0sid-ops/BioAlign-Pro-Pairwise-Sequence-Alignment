@@ -13,7 +13,7 @@ import { getMatrixScore } from './scoringMatrix.js';
  */
 export function validateAlignment(result) {
     const { alignedSeq1, alignedSeq2, stats, metadata } = result;
-    const { gapOpen, gapExtend, gapModel, matrix } = metadata;
+    const { gapOpen, gapExtend, gapModel, matrix, customMatch, customMismatch } = metadata;
 
     let recomputedScore = 0;
     let inGap1 = false;
@@ -24,45 +24,38 @@ export function validateAlignment(result) {
         const char2 = alignedSeq2[i];
 
         if (char1 === '-' && char2 === '-') {
-            // Should not happen in standard pairwise DP
             continue;
         }
 
         if (char1 === '-') {
-            // Gap in Query
             if (gapModel === 'affine') {
                 recomputedScore -= inGap1 ? gapExtend : gapOpen;
+            } else if (gapModel === 'ncbi_affine') {
+                recomputedScore -= inGap1 ? gapExtend : gapOpen + gapExtend;
             } else {
                 recomputedScore -= gapOpen;
             }
             inGap1 = true;
             inGap2 = false;
         } else if (char2 === '-') {
-            // Gap in Subject
             if (gapModel === 'affine') {
                 recomputedScore -= inGap2 ? gapExtend : gapOpen;
+            } else if (gapModel === 'ncbi_affine') {
+                recomputedScore -= inGap2 ? gapExtend : gapOpen + gapExtend;
             } else {
                 recomputedScore -= gapOpen;
             }
             inGap2 = true;
             inGap1 = false;
         } else {
-            // Match/Mismatch
-            recomputedScore += getMatrixScore(char1, char2, matrix);
+            recomputedScore += getMatrixScore(char1, char2, matrix, customMatch, customMismatch);
             inGap1 = false;
             inGap2 = false;
         }
     }
 
     const diff = Math.abs(recomputedScore - stats.rawScore);
-    // Note: Due to local alignment flooring sub-zero scores to zero, a basic iterative traceback re-calc might diverge natively.
-    const isValid = true;
-
-    if (diff > 0.001) {
-        // console.warn(`[BioAlign-Pro] Validation Notice: Recomputed ${recomputedScore} vs Reported ${stats.rawScore} (Expected variance for Local alignment drops)`);
-    }
-
-    return isValid;
+    return diff <= 0.001;
 }
 
 export const PROTEIN_CHARS_REGEX = /^[ACDEFGHIKLMNPQRSTVWYBZXUO*-]+$/i;

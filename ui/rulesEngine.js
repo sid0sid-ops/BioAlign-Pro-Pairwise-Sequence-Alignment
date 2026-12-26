@@ -10,7 +10,7 @@ export function getDerivedUIState(state) {
         scoringModeToggle: false,
         matrixSelector: true,
         gapOpenExtend: true,
-        gapExtend: state.gapMode === 'affine',
+        gapExtend: state.gapMode === 'affine' || state.gapMode === 'ncbi_affine',
         forceAdvancedOptionsOpen: false,
         endGaps: false
     };
@@ -25,10 +25,12 @@ export function getDerivedUIState(state) {
     };
 
     // ALIGNMENT CONFIGURATION
-    locks.gapMode = false;
+    locks.gapMode = state.alignmentType === 'local' || state.alignmentType === 'blast';
     visibility.gapModeSelector = true;
-
-    if (state.alignmentType === 'blast') {
+    if (state.alignmentType === 'local') {
+        labels.gapModeReason = 'Locked to EMBOSS Affine by Smith-Waterman model';
+    } else if (state.alignmentType === 'blast') {
+        labels.gapModeReason = 'Locked to NCBI Affine (gapOpen + k*gapExtend) for BLAST parity';
         visibility.wordSize = true;
         visibility.eValue = true;
         visibility.database = true;

@@ -44,61 +44,53 @@ const KA_PARAMS_TABLE = {
     PAM250: { default: { lambda: 0.225, K: 0.038, H: 0.11 } },
     BLASTP: { default: { lambda: 0.267, K: 0.041, H: 0.14 } },
     BLASTN: {
-        default: { lambda: 1.37, K: 0.711, H: 1.31 },
-        table: [
-            { open: 5, extend: 2, lambda: 1.37, K: 0.711, H: 1.31 },
-            { open: 4, extend: 2, lambda: 1.37, K: 0.711, H: 1.31 },
-            { open: 5, extend: 1, lambda: 1.37, K: 0.711, H: 1.31 }
-        ]
+        default: { lambda: 0.625, K: 0.41, H: 0.78 },
+        byRewardPenalty: {
+            '2,-3': { lambda: 0.625, K: 0.41, H: 0.78 },
+            '1,-2': { lambda: 1.28, K: 0.46, H: 0.85 },
+            '1,-3': { lambda: 1.37, K: 0.711, H: 1.31 },
+            '5,-4': { lambda: 0.1915, K: 0.173, H: 0.3567 }
+        }
     },
     // DNAFULL (EDNAFULL) operates on a (+5, -4) scoring scale; true asymptotic lambda = 0.1915
-    DNAFULL: { default: { lambda: 0.1915, K: 0.045, H: 0.18 } }
+    DNAFULL: { default: { lambda: 0.1915, K: 0.173, H: 0.3567 } },
+    EDNAFULL: { default: { lambda: 0.1915, K: 0.173, H: 0.3567 } }
 };
 
 /**
  * Numerically solves the Karlin-Altschul equation for nucleotide sequences:
  * 0.25 * e^(M * lambda) + 0.75 * e^(P * lambda) = 1
  */
-function solveNucleotideLambda(match, mismatch) {
+export function solveDnaKarlinParams(match, mismatch) {
     const M = Number(match);
     const P = Number(mismatch);
-    if (M <= 0 || P >= 0) return null;
+    if (!Number.isFinite(M) || !Number.isFinite(P) || M <= 0 || P >= 0) return null;
+    if (0.25 * M + 0.75 * P >= 0) return null;
 
-    let low = 0.0001;
-    let high = 10.0;
-    for (let i = 0; i < 60; i++) {
+    let low = 1e-6;
+    let high = 5.0;
+    for (let i = 0; i < 100; i++) {
         const mid = (low + high) / 2;
         const val = 0.25 * Math.exp(M * mid) + 0.75 * Math.exp(P * mid) - 1;
         if (val > 0) high = mid;
         else low = mid;
     }
-    return (low + high) / 2;
+    const lambda = (low + high) / 2;
+    const H = lambda * (0.25 * M * Math.exp(lambda * M) + 0.75 * P * Math.exp(lambda * P));
+    return { lambda: Number(lambda.toFixed(4)), K: 0.41, H: Number(H.toFixed(4)) };
 }
 
-export function getKAParams(matrixName, gapOpen, gapExtend, customMatch = 1, customMismatch = -3) {
-    if (matrixName === 'CUSTOM') {
-        const M = Number(customMatch) || 1;
-        const P = Number(customMismatch) || -3;
-        const lam = solveNucleotideLambda(M, P);
-        if (lam !== null) {
-            let K = 0.05;
-            let H = 0.2;
-            if (M === 1 && P === -3) {
-                K = 0.711;
-                H = 1.31;
-            } else if (M === 1 && P === -2) {
-                K = 0.46;
-                H = 0.85;
-            } else if (M === 2 && P === -3) {
-                K = 0.284;
-                H = 0.54;
-            } else if (M === 5 && P === -4) {
-                K = 0.045;
-                H = 0.18;
+export function getKAParams(matrixName, gapOpen, gapExtend, customMatch = undefined, customMismatch = undefined) {
+    if (matrixName === 'BLASTN' || matrixName === 'CUSTOM') {
+        if (customMatch !== undefined && customMismatch !== undefined) {
+            const key = `${Number(customMatch)},${Number(customMismatch)}`;
+            if (KA_PARAMS_TABLE.BLASTN.byRewardPenalty[key]) {
+                return KA_PARAMS_TABLE.BLASTN.byRewardPenalty[key];
             }
-            return { lambda: lam, K, H };
+            const solved = solveDnaKarlinParams(customMatch, customMismatch);
+            if (solved) return solved;
         }
-        return null;
+        return KA_PARAMS_TABLE.BLASTN.default;
     }
 
     const entry = KA_PARAMS_TABLE[matrixName];
@@ -112,7 +104,7 @@ export function getKAParams(matrixName, gapOpen, gapExtend, customMatch = 1, cus
     return entry.default || null;
 }
 
-export function isStatsValid(gapMath, algoType, matrixName, gapOpen, gapExtend, customMatch = 1, customMismatch = -3) {
+export function isStatsValid(gapMath, algoType, matrixName, gapOpen, gapExtend, customMatch = undefined, customMismatch = undefined) {
     if (algoType === 'global' || algoType === 'needleman_wunsch') {
         return { valid: false, reason: 'Global alignment — Karlin-Altschul statistics not applicable' };
     }
@@ -125,7 +117,8 @@ export function isStatsValid(gapMath, algoType, matrixName, gapOpen, gapExtend, 
 }
 
 export function computeEffectiveSearchSpace(m, n, K, H) {
-    const expectedHSPLength = Math.log(K * m * n) / H;
+    const safeH = H > 0 ? H : 0.1;
+    const expectedHSPLength = Math.max(0, Math.log(Math.max(1e-300, K * m * n)) / safeH);
     const effM = Math.max(1, m - expectedHSPLength);
     const effN = Math.max(1, n - expectedHSPLength);
     return effM * effN;

@@ -3,6 +3,8 @@
  * @description Heavy visualization renderer dealing with complex DP Matrix tables and 2D Plot.js Heatmaps.
  * @pipeline Receives the multi-dimensional H-score and Traceback-matrix arrays and converts them into HTML grids highlighting the pathway with scientific arrows.
  */
+import { attachCellInspector } from '../ui/comparisonController.js';
+
 export function setupMatrixUI() {
     const btnTable = document.getElementById('chart-tab-table');
     const btnHeatmap = document.getElementById('chart-tab-heatmap');
@@ -153,7 +155,7 @@ export function renderDPTable(result) {
                     arrows = `<span style="color:#d97706;font-size:13px;" title="Left (gap in Seq1)">&#8592;</span>`;
             }
 
-            html += `<td class="${cellClass}" style="${cellBorder}${cellBg}">
+            html += `<td class="${cellClass}" data-row="${i}" data-col="${j}" style="${cellBorder}${cellBg}">
                 <span style="display:block;font-weight:700;color:${scoreColor};font-size:11px;line-height:1.2;">${displayVal}</span>
                 <span style="display:block;line-height:1;min-height:14px;">${arrows || '&nbsp;'}</span>
             </td>`;
@@ -179,6 +181,7 @@ export function renderDPTable(result) {
     </div>`;
 
     container.innerHTML = html;
+    attachCellInspector(container, result);
 }
 
 function thStyle() {
@@ -229,6 +232,19 @@ export function renderHeatmap(result) {
         }
     ];
 
+    const tracePath = result.tracePath || [];
+    if (tracePath.length > 0 && n * m <= 250_000) {
+        data.push({
+            x: tracePath.map(([, j]) => xLabels[j]).filter(Boolean),
+            y: tracePath.map(([i]) => yLabels[i]).filter(Boolean),
+            mode: 'lines',
+            type: 'scatter',
+            name: 'Optimal Path',
+            line: { color: '#facc15', width: 2 },
+            hoverinfo: 'skip'
+        });
+    }
+
     const isDark = document.documentElement.classList.contains('dark');
     const layout = {
         title: { text: 'DP Score Heatmap', font: { color: isDark ? '#fff' : '#000', size: 13 } },
@@ -236,8 +252,9 @@ export function renderHeatmap(result) {
         paper_bgcolor: 'rgba(0,0,0,0)',
         plot_bgcolor: 'rgba(0,0,0,0)',
         font: { color: isDark ? '#fff' : '#000' },
-        xaxis: { title: 'Sequence 2', side: 'bottom', tickangle: -45, titlefont: { size: 11 } },
-        yaxis: { title: 'Sequence 1', autorange: 'reversed', titlefont: { size: 11 } }
+        showlegend: false,
+        xaxis: { title: { text: 'Sequence 2', font: { size: 11 } }, side: 'bottom', tickangle: -45 },
+        yaxis: { title: { text: 'Sequence 1', font: { size: 11 } }, autorange: 'reversed' }
     };
 
     if (window.Plotly) {

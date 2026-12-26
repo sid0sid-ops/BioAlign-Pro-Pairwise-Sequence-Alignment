@@ -1,35 +1,19 @@
 /**
  * @file metrics/similarityCalculator.js
  * @description Determines 'similarity' (positives) by looking up aligned pairs in a scoring matrix and checking if their score is greater than zero.
- * @pipelineLocation Post-computation metrics phase. Relies on scoringMatrix.js to classify positive evolutionary substitutions.
- * @changeImpact Changing the >0 threshold assumption will blur the line between neutral mutations and conserved mutations.
+ * Supports both official EMBOSS/NCBI denominator (total alignment length including gaps, default)
+ * and non-gap residue positions (`includeGaps = false`).
  */
 import { getMatrixScore } from '../core/scoringMatrix.js';
 
-export function calculateSimilarity(alignedSeq1, alignedSeq2, matrixName) {
-    let positives = 0;
-    const totalLength = alignedSeq1.length;
-    if (totalLength === 0) return '0.0';
-
-    for (let i = 0; i < totalLength; i++) {
-        const a = alignedSeq1[i];
-        const b = alignedSeq2[i];
-
-        if (a === '-' || b === '-') continue;
-
-        try {
-            const score = getMatrixScore(a, b, matrixName);
-            if (score > 0) positives++;
-        } catch (err) {}
-    }
-
-    const pct = (positives / totalLength) * 100;
-    return isFinite(pct) ? pct.toFixed(1) : '0.0';
+export function calculateSimilarity(alignedSeq1, alignedSeq2, matrixName, includeGaps = true) {
+    return calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName, includeGaps).similarity;
 }
 
-export function calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName) {
+export function calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName, includeGaps = true) {
     let positives = 0;
-    const totalLength = alignedSeq1.length;
+    let validPositions = 0;
+    const totalLength = alignedSeq1 ? alignedSeq1.length : 0;
 
     for (let i = 0; i < totalLength; i++) {
         const a = alignedSeq1[i];
@@ -37,13 +21,19 @@ export function calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName
 
         if (a === '-' || b === '-') continue;
 
+        validPositions++;
+
         try {
             const score = getMatrixScore(a, b, matrixName);
             if (score > 0) positives++;
-        } catch {}
+        } catch {
+            continue;
+        }
     }
 
-    const similarity = totalLength > 0 ? ((positives / totalLength) * 100).toFixed(1) : '0.0';
+    const denominator = includeGaps ? totalLength : validPositions;
+    const pct = denominator > 0 ? (positives / denominator) * 100 : 0;
+    const similarity = isFinite(pct) ? pct.toFixed(2) : '0.00';
 
-    return { positives, totalLength, similarity };
+    return { positives, validPositions, totalLength, denominator, similarity };
 }

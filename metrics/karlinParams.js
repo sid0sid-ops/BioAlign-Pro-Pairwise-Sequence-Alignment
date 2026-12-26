@@ -22,7 +22,8 @@ export const KARLIN_PARAMS = {
 
     // Nucleotide (λ and K typically vary with reward/penalty, but we use defaults)
     BLASTN: { lambda: 1.28, k: 0.46, h: 0.85 },
-    DNAFULL: { lambda: 1.28, k: 0.46, h: 0.85 }
+    DNAFULL: { lambda: 1.28, k: 0.46, h: 0.85 },
+    EDNAFULL: { lambda: 0.1915, k: 0.173, h: 0.3567 }
 };
 
 /**

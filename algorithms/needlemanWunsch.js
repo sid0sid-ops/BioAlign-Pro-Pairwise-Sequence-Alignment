@@ -17,7 +17,8 @@ export function needlemanWunsch(
     matrixName,
     customMatch,
     customMismatch,
-    onProgress = null
+    onProgress = null,
+    endGapOptions = null
 ) {
     const isLocal = false;
     const dp = buildDPMatrix(
@@ -30,7 +31,8 @@ export function needlemanWunsch(
         matrixName,
         customMatch,
         customMismatch,
-        onProgress
+        onProgress,
+        endGapOptions
     );
     if (onProgress) onProgress('Traceback (Global)', 100);
     return { dp, tb: performTraceback(s1, s2, dp, matrixName, customMatch, customMismatch) };

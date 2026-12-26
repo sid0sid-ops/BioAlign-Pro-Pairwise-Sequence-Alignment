@@ -46,7 +46,7 @@ export function updateState(action, payload) {
             state.ui.userModifiedGap = false;
             state.sequenceType = payload;
             if (state.sequenceType === 'dna') {
-                state.scoringMode = state.alignmentType === 'blast' ? 'CUSTOM' : 'CUSTOM';
+                state.scoringMode = state.alignmentType === 'blast' ? 'CUSTOM' : 'MATRIX';
                 state.parameters.matrix = state.alignmentType === 'blast' ? 'BLASTN' : 'DNAFULL';
             } else if (state.sequenceType === 'protein') {
                 state.scoringMode = 'MATRIX';
@@ -56,7 +56,16 @@ export function updateState(action, payload) {
         case 'SET_ALIGNMENT_TYPE':
             state.ui.userModifiedGap = false;
             state.alignmentType = payload;
-            if (payload === 'blast' && state.sequenceType === 'dna') state.parameters.matrix = 'BLASTN';
+            if (payload === 'blast') {
+                state.gapMode = 'ncbi_affine';
+                if (state.sequenceType === 'dna') state.parameters.matrix = 'BLASTN';
+            } else if (payload === 'local') {
+                state.gapMode = 'affine';
+                if (state.sequenceType === 'dna' && state.parameters.matrix === 'BLASTN') state.parameters.matrix = 'DNAFULL';
+            } else if (payload === 'global') {
+                state.gapMode = 'affine';
+                if (state.sequenceType === 'dna' && state.parameters.matrix === 'BLASTN') state.parameters.matrix = 'DNAFULL';
+            }
             break;
         case 'SET_SCORING_MODE':
             if (state.sequenceType === 'dna') {
@@ -90,13 +99,25 @@ export function updateState(action, payload) {
     }
 
     // 2. Resolve Constraints (Preserve user explicit choices)
+    if (state.alignmentType === 'local') {
+        state.gapMode = 'affine';
+        if (state.parameters.matrix === 'BLASTN') state.parameters.matrix = 'DNAFULL';
+    } else if (state.alignmentType === 'blast') {
+        state.gapMode = 'ncbi_affine';
+    }
+
     if (state.sequenceType === 'protein') {
         state.scoringMode = 'MATRIX';
-        if (state.parameters.matrix === 'DNAFULL' || state.parameters.matrix === 'BLASTN') {
+        if (state.parameters.matrix === 'DNAFULL' || state.parameters.matrix === 'BLASTN' || state.parameters.matrix === 'CUSTOM') {
             state.parameters.matrix = 'BLOSUM62';
         }
     } else if (state.sequenceType === 'dna') {
-        if (!['CUSTOM', 'DNAFULL', 'BLASTN'].includes(state.parameters.matrix)) {
+        if (state.gapMode === 'affine') {
+            if (state.parameters.matrix === 'BLASTN') state.parameters.matrix = 'DNAFULL';
+            if (state.scoringMode !== 'CUSTOM' && !['DNAFULL', 'EDNAFULL'].includes(state.parameters.matrix)) {
+                state.parameters.matrix = 'DNAFULL';
+            }
+        } else if (!['CUSTOM', 'DNAFULL', 'EDNAFULL', 'BLASTN'].includes(state.parameters.matrix)) {
             state.parameters.matrix = state.scoringMode === 'CUSTOM' ? 'CUSTOM' : 'DNAFULL';
         }
     }

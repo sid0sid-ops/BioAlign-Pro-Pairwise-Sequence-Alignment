@@ -28,7 +28,7 @@ export function blastSeedExtend(
     thresholdTParam = null,
     xDropoffParam = null
 ) {
-    const isDna = matrixName === 'BLASTN' || matrixName === 'DNAFULL' || customMatch !== undefined;
+    const isDna = matrixName === 'BLASTN' || matrixName === 'DNAFULL' || matrixName === 'EDNAFULL' || customMatch !== undefined;
     const wordSize = wordSizeParam && Number(wordSizeParam) > 1 ? Number(wordSizeParam) : isDna ? 11 : 3;
     const thresholdT =
         thresholdTParam !== null && thresholdTParam !== undefined
@@ -169,9 +169,11 @@ export function blastSeedExtend(
 
     if (onProgress) onProgress('BLAST Gapped Banded Extension', 80);
 
-    // 4. If no HSP found above zero, fall back to Smith-Waterman
+    // 4. If no HSP found above zero, fall back to full Smith-Waterman
     if (!bestHSP || maxHspScore <= 0) {
-        return buildDPMatrix(s1, s2, true, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, onProgress);
+        const dp = buildDPMatrix(s1, s2, true, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, onProgress);
+        const tb = performTraceback(s1, s2, dp, matrixName, customMatch, customMismatch);
+        return { dp, tb, seedHits: seedHits.length, wordSize };
     }
 
     // 5. Seed-directed Gapped Extension:
@@ -205,26 +207,27 @@ export function blastSeedExtend(
     const globalStartI = subQStart + subTB.startI;
     const globalStartJ = subSStart + subTB.startJ;
 
-    // Build the returned DP structure compatible with UI & statistics
+    const isFullMatrix = subQStart === 0 && subQEnd === s1.length && subSStart === 0 && subSEnd === s2.length;
     const dp = {
-        H: subDP.H,
-        TB: subDP.TB,
+        H: isFullMatrix ? subDP.H : null,
+        TB: isFullMatrix ? subDP.TB : null,
         n: s1.length,
         m: s2.length,
         isLocal: true,
-        maxI: globalStartI,
-        maxJ: globalStartJ,
+        maxI: subQStart + subDP.maxI,
+        maxJ: subSStart + subDP.maxJ,
         rawScore: subDP.rawScore,
         gapMath
     };
 
     const tb = {
         ...subTB,
+        tracePath: subTB.tracePath.map(([r, c]) => [subQStart + r, subSStart + c]),
         startI: globalStartI,
         startJ: globalStartJ
     };
 
     if (onProgress) onProgress('BLAST Traceback Complete', 100);
 
-    return { dp, tb };
+    return { dp, tb, seedHits: seedHits.length, wordSize };
 }

@@ -24,13 +24,14 @@ const NCBI_BLASTP_GAPS = {
 };
 
 export function getDefaults(state) {
-    const defaults = {};
+    const defaults = {
+        wordSize: state.sequenceType === 'dna' ? 11 : 3
+    };
 
     if (state.alignmentType === 'blast') {
-        defaults.wordSize = state.sequenceType === 'dna' ? 11 : 3;
         defaults.xDropoff = state.sequenceType === 'dna' ? 30 : 20;
         defaults.thresholdT = 11;
-        defaults.expectThreshold = 0.05;
+        defaults.expectThreshold = 10;
     }
 
     const targetMatrix = state.parameters.matrix;

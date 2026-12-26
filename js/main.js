@@ -46,8 +46,11 @@
  */
 
 import { runAlignment } from '../core/alignmentEngine.js';
+import { compareAllModes, compareMatrices } from '../core/comparisonEngine.js';
+import { buildShareHash, parseShareHash } from '../core/shareLink.js';
 import { downloadAlignmentCSV, downloadAlignmentJSON, downloadAlignmentTXT } from '../export/embossFormatter.js';
 import { downloadAlignmentFASTA } from '../export/fastaExport.js';
+import { renderComparisonPanel } from '../ui/comparisonController.js';
 import {
     clearSeq,
     fetchNCBI,
@@ -68,7 +71,7 @@ import {
     validateSequence
 } from '../ui/inputController.js';
 import { updateResultUI } from '../ui/resultsController.js';
-import { getState } from '../ui/state.js';
+import { getState, updateState } from '../ui/state.js';
 import { initUIController } from '../ui/uiController.js';
 import { setupMatrixUI } from '../visualization/heatmapRenderer.js';
 
@@ -112,10 +115,54 @@ document.addEventListener('DOMContentLoaded', () => {
     // setupMatrixUI() is now handled by the state-driven render() in uiController.js. -> Actually it was missing!
     setupMatrixUI();
 
-    // PHASE 3: SPA Hash Router
+    // PHASE 3: SPA Hash Router (+ Shareable Reproducibility Permalinks)
     function handleRoute() {
-        const hash = window.location.hash || '#/pairwise-sequence-alignment';
-        const route = hash.replace('#/', '');
+        const rawHash = window.location.hash || '#/pairwise-sequence-alignment';
+        const route = rawHash.replace(/^#\/?/, '').split('?')[0];
+        const shared = parseShareHash(rawHash);
+
+        if (shared) {
+            if (shared.seqType) {
+                updateState('SET_SEQUENCE_TYPE', shared.seqType);
+                setSequenceType(shared.seqType);
+            }
+            if (shared.algo) startAlignmentMode(shared.algo);
+            if (shared.gapMath) updateState('SET_GAP_MODE', shared.gapMath);
+            if (shared.matrix) updateState('SET_PARAMETER', { key: 'matrix', value: shared.matrix });
+            if (shared.gapOpen !== null) updateState('SET_PARAMETER', { key: 'gapOpen', value: shared.gapOpen });
+            if (shared.gapExtend !== null) updateState('SET_PARAMETER', { key: 'gapExtend', value: shared.gapExtend });
+            if (shared.penalizeEndGaps !== null) updateState('SET_PARAMETER', { key: 'penalizeEndGaps', value: shared.penalizeEndGaps });
+
+            const fetches = [];
+            if (shared.queryAcc) {
+                switchTab(1, 'ncbi');
+                const el1 = document.getElementById('ncbi-search-1');
+                if (el1) {
+                    el1.value = shared.queryAcc;
+                    fetches.push(fetchNCBI(1));
+                }
+            }
+            if (shared.subjectAcc) {
+                switchTab(2, 'ncbi');
+                const el2 = document.getElementById('ncbi-search-2');
+                if (el2) {
+                    el2.value = shared.subjectAcc;
+                    fetches.push(fetchNCBI(2));
+                }
+            }
+
+            const st = getState();
+            const label = `${(shared.algo || 'global').toUpperCase()} · ${(st.sequenceType || 'protein').toUpperCase()} · ${st.parameters.matrix} (${st.parameters.gapOpen}/${st.parameters.gapExtend})`;
+            if (fetches.length > 0) {
+                showToast(`Loaded shared link: ${label} — fetching NCBI sequence${fetches.length > 1 ? 's' : ''}...`, 'info');
+                Promise.allSettled(fetches).then(() => {
+                    showToast(`Shared link ready (${label}). Click Compute Alignment to run.`, 'success');
+                });
+            } else {
+                showToast(`Loaded shared parameters: ${label} (sequences excluded for privacy)`, 'info');
+            }
+            return;
+        }
 
         if (route === 'pairwise-sequence-alignment' || route === 'home' || !route) {
             returnToLanding();
@@ -129,6 +176,61 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.addEventListener('hashchange', handleRoute);
     handleRoute(); // Process route natively on load
+
+    // Compare All Modes (EMBOSS vs NCBI Showdown)
+    document.getElementById('btnCompareAll')?.addEventListener('click', () => {
+        const s1 = getRawSequence(1);
+        const s2 = getRawSequence(2);
+        if (!validateSequence(s1, 1) || !validateSequence(s2, 2)) return;
+        const appState = getState();
+        const seqType = getSeqType();
+        const cmp = compareAllModes(s1, s2, seqType, {
+            databaseSize: appState.parameters.dbSize,
+            wordSize: seqType === 'dna' ? 11 : Number(appState.parameters.wordSize) || 3
+        });
+        renderComparisonPanel('comparisonResultsSection', cmp);
+        document.getElementById('comparisonResultsSection')?.scrollIntoView({ behavior: 'smooth' });
+        showToast(`Compared 4 modes locally in ${cmp.elapsedMs} ms`, 'success');
+    });
+
+    // Sweep Matrices
+    document.getElementById('btnSweepMatrices')?.addEventListener('click', () => {
+        const s1 = getRawSequence(1);
+        const s2 = getRawSequence(2);
+        if (!validateSequence(s1, 1) || !validateSequence(s2, 2)) return;
+        const cmp = compareMatrices(s1, s2, getSeqType(), getCurrentAlgo() || 'local');
+        renderComparisonPanel('comparisonResultsSection', cmp);
+        document.getElementById('comparisonResultsSection')?.scrollIntoView({ behavior: 'smooth' });
+        showToast(`Swept ${cmp.rows.length} matrices locally in ${cmp.elapsedMs} ms`, 'success');
+    });
+
+    // Copy Zero-Backend Share Link
+    document.getElementById('btnCopyShareLink')?.addEventListener('click', () => {
+        const st = getState();
+        const qAcc = getActiveTab(1) === 'ncbi' ? document.getElementById('ncbi-search-1')?.value : '';
+        const sAcc = getActiveTab(2) === 'ncbi' ? document.getElementById('ncbi-search-2')?.value : '';
+        const hash = buildShareHash({
+            algo: getCurrentAlgo() || 'global',
+            seqType: st.sequenceType,
+            matrix: st.parameters.matrix,
+            gapMath: st.gapMode,
+            gapOpen: st.parameters.gapOpen,
+            gapExtend: st.parameters.gapExtend,
+            penalizeEndGaps: st.parameters.penalizeEndGaps,
+            queryAcc: qAcc,
+            subjectAcc: sAcc
+        });
+        const fullUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+        const hasAcc = Boolean(qAcc || sAcc);
+        const msg = hasAcc
+            ? 'Shareable link copied (includes parameters & public NCBI IDs)!'
+            : 'Shareable link copied (parameters only — raw sequences excluded for privacy).';
+        navigator.clipboard?.writeText(fullUrl).then(
+            () => showToast(msg, 'success'),
+            () => showToast('Link generated in address bar.', 'info')
+        );
+        window.history.replaceState(null, '', hash);
+    });
 
     const _alignmentCache = new Map();
     const MAX_SEQ_LENGTH = 50000;
@@ -194,6 +296,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const wordSize = appState.parameters.wordSize;
             const thresholdT = appState.parameters.thresholdT;
             const xDropoff = appState.parameters.xDropoff;
+            const endGapOptions = {
+                penalizeEndGaps: Boolean(appState.parameters.penalizeEndGaps),
+                endGapOpen: Number(appState.parameters.endGapOpen ?? gapOp),
+                endGapExtend: Number(appState.parameters.endGapExtend ?? gapEx),
+                wordSize: Number(wordSize) || (getSeqType() === 'dna' ? 11 : 3)
+            };
 
             let customMatch, customMismatch;
             if (appState.sequenceType === 'dna' && appState.scoringMode === 'CUSTOM') {
@@ -219,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.warn(`[BioAlign] currentAlgo was falsy — resolved from hash: "${resolvedAlgo}"`);
             }
 
-            const cacheKey = `${s1}|${s2}|${matrixName}|${gapOp}|${gapEx}|${resolvedAlgo}|${gapMath}|${getSeqType()}|${expectThresh}|${wordSize}|${thresholdT}|${xDropoff}|${customMatch}|${customMismatch}`;
+            const cacheKey = `${s1}|${s2}|${matrixName}|${gapOp}|${gapEx}|${resolvedAlgo}|${gapMath}|${getSeqType()}|${expectThresh}|${wordSize}|${thresholdT}|${xDropoff}|${customMatch}|${customMismatch}|${endGapOptions.penalizeEndGaps}|${endGapOptions.endGapOpen}|${endGapOptions.endGapExtend}`;
 
             if (_alignmentCache.has(cacheKey)) {
                 window.lastAlignmentResult = _alignmentCache.get(cacheKey);
@@ -253,7 +361,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     expectThresh,
                     wordSize,
                     thresholdT,
-                    xDropoff
+                    xDropoff,
+                    endGapOptions
                 });
 
                 window.lastAlignmentResult = result;
@@ -267,24 +376,21 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (err) {
                 console.error(err);
 
-                // 🔥 Only show error if alignment never succeeded
+                const errorTxt =
+                    err.message && err.message.trim() !== ''
+                        ? err.message
+                        : err.toString() !== '[object Object]'
+                          ? err.toString()
+                          : 'Unknown computation error.';
+
+                showToast('Alignment failed: ' + errorTxt, 'error');
+
                 if (!window.lastAlignmentResult) {
-                    const errorTxt =
-                        err.message && err.message.trim() !== ''
-                            ? err.message
-                            : err.toString() !== '[object Object]'
-                              ? err.toString()
-                              : 'Unknown computation error.';
-
-                    showToast('Alignment failed: ' + errorTxt, 'error');
-
                     const rs = document.getElementById('resultsSection');
                     if (rs) {
                         rs.classList.add('hidden');
                         rs.classList.remove('flex');
                     }
-                } else {
-                    console.warn('UI error after successful alignment');
                 }
             } finally {
                 if (loader) loader.classList.add('hidden');

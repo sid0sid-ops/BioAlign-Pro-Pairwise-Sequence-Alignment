@@ -10,6 +10,7 @@
  * @description User interaction logic, managing sliders, parameters, textareas, and API drops.
  * @pipeline Handles all non-computation DOM events up until the user hits the Compute button. Manages DNA vs Protein states, fetches NCBI sequences asynchronously via eutils, and toggles parameters.
  */
+import { escapeHtml } from '../core/htmlEscape.js';
 import { getState, updateState } from './state.js';
 
 export const PROTEIN_CHARS = /^[ACDEFGHIKLMNPQRSTVWYBZXUO*-]+$/i;
@@ -307,13 +308,32 @@ export function setSequenceType(type) {
         }
     }
 
-    // Hide any previous alignment results when switching sequence type to prevent mismatch
-    const rs = document.getElementById('resultsSection');
-    if (rs) {
-        rs.classList.add('hidden');
-        rs.classList.remove('flex');
-        rs.style.display = 'none';
-    }
+    // Hide any previous alignment or comparison results when switching sequence type
+    if (typeof window !== 'undefined') window.lastAlignmentResult = null;
+    document.getElementById('recomputeMsg')?.classList.add('hidden');
+    [1, 2].forEach((n) => {
+        const ext = document.getElementById('seq' + n + '-ext');
+        if (ext) {
+            ext.value = '';
+            ext.classList.add('hidden');
+            ext.removeAttribute('data-desc');
+        }
+        const search = document.getElementById('ncbi-search-' + n);
+        if (search) search.value = '';
+        const st = document.getElementById('ncbi-status-' + n);
+        if (st) {
+            st.innerHTML = '';
+            st.classList.add('hidden');
+        }
+    });
+    ['resultsSection', 'comparisonResultsSection'].forEach((id) => {
+        const panel = document.getElementById(id);
+        if (panel) {
+            panel.classList.add('hidden');
+            panel.classList.remove('flex');
+            panel.style.display = 'none';
+        }
+    });
 }
 
 // These functions have been deprecated and removed, as parameter sync is handled by uiController
@@ -459,7 +479,7 @@ export function showToast(message, type = 'info') {
               : 'bg-surface/90 border-border text-white';
     const ic = type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-circle-xmark' : 'fa-info-circle';
     t.className = `flex items-center gap-3 px-4 py-3 rounded-lg border backdrop-blur-md shadow-lg transform transition-all translate-y-10 opacity-0 ${cl}`;
-    t.innerHTML = `<i class="fa-solid ${ic}"></i> <span class="font-medium text-sm">${message}</span>`;
+    t.innerHTML = `<i class="fa-solid ${ic}"></i> <span class="font-medium text-sm">${escapeHtml(message)}</span>`;
     // Limit toast stack to 5 to prevent DOM bloat on rapid-fire calls
     if (container.children.length >= 5) container.removeChild(container.firstChild);
     container.appendChild(t);
@@ -605,7 +625,7 @@ async function executeFetch(seqNum, rawAccession) {
         showToast(`Loaded [${sourceDb}] ${desc.slice(0, 50)}...`, 'success');
     } catch (e) {
         if (s)
-            s.innerHTML = `<i class="fa-solid fa-circle-xmark text-destructive"></i> <span class="text-destructive text-xs font-semibold">${e.message}</span>`;
+            s.innerHTML = `<i class="fa-solid fa-circle-xmark text-destructive"></i> <span class="text-destructive text-xs font-semibold">${escapeHtml(e.message)}</span>`;
         if (t) {
             t.classList.add('hidden');
             t.value = '';
