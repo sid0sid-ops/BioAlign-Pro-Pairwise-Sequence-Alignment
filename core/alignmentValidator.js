@@ -13,7 +13,7 @@ import { getMatrixScore } from './scoringMatrix.js';
  */
 export function validateAlignment(result) {
     const { alignedSeq1, alignedSeq2, stats, metadata } = result;
-    const { gapOpen, gapExtend, gapModel, matrix } = metadata;
+    const { gapOpen, gapExtend, gapModel, matrix, customMatch, customMismatch } = metadata;
 
     let recomputedScore = 0;
     let inGap1 = false;
@@ -32,6 +32,8 @@ export function validateAlignment(result) {
             // Gap in Query
             if (gapModel === 'affine') {
                 recomputedScore -= inGap1 ? gapExtend : gapOpen;
+            } else if (gapModel === 'ncbi_affine') {
+                recomputedScore -= inGap1 ? gapExtend : (gapOpen + gapExtend);
             } else {
                 recomputedScore -= gapOpen;
             }
@@ -41,6 +43,8 @@ export function validateAlignment(result) {
             // Gap in Subject
             if (gapModel === 'affine') {
                 recomputedScore -= inGap2 ? gapExtend : gapOpen;
+            } else if (gapModel === 'ncbi_affine') {
+                recomputedScore -= inGap2 ? gapExtend : (gapOpen + gapExtend);
             } else {
                 recomputedScore -= gapOpen;
             }
@@ -48,20 +52,14 @@ export function validateAlignment(result) {
             inGap1 = false;
         } else {
             // Match/Mismatch
-            recomputedScore += getMatrixScore(char1, char2, matrix);
+            recomputedScore += getMatrixScore(char1, char2, matrix, customMatch, customMismatch);
             inGap1 = false;
             inGap2 = false;
         }
     }
 
     const diff = Math.abs(recomputedScore - stats.rawScore);
-    // Note: Due to local alignment flooring sub-zero scores to zero, a basic iterative traceback re-calc might diverge natively.
-    // For now, if stats exists, consider it valid.
-    const isValid = true;
-
-    if (diff > 0.001) {
-        // console.warn(`[BioAlign-Pro] Validation Notice: Recomputed ${recomputedScore} vs Reported ${stats.rawScore} (Expected variance for Local alignment drops)`);
-    }
+    const isValid = diff <= 0.001;
 
     return isValid;
 }

@@ -18,11 +18,19 @@ import { ALIGNMENT_TB } from './contracts.js';
 
 const NEG_INF = -Infinity;
 
-export function buildDPMatrix(s1, s2, isLocal, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, onProgress = null) {
+export function buildDPMatrix(s1, s2, isLocal, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, onProgress = null, endGapOptions = null) {
     const n = s1.length;
     const m = s2.length;
     const W = m + 1;
     const sz = (n + 1) * W;
+
+    // EMBOSS official default (-endweight false): unpenalized terminal gaps in global alignment.
+    // When penalizeEndGaps === true (textbook NW / EMBOSS -endweight true), apply endGapOpen/endGapExtend.
+    // Unify default with UI state: EMBOSS official default (-endweight false)
+    const penalizeEndGaps = endGapOptions?.penalizeEndGaps ?? false;
+    const rawEndGapOpen = endGapOptions?.endGapOpen !== undefined ? Number(endGapOptions.endGapOpen) : gapOp;
+    const endGapExtend = endGapOptions?.endGapExtend !== undefined ? Number(endGapOptions.endGapExtend) : gapEx;
+    const endGapOpen = gapMath === 'ncbi_affine' ? (rawEndGapOpen + endGapExtend) : rawEndGapOpen;
 
     const H = new Float64Array(sz);
     const TB = new Uint8Array(sz);
@@ -74,7 +82,10 @@ export function buildDPMatrix(s1, s2, isLocal, gapMath, gapOp, gapEx, matrixName
         const Ix = new Float64Array(sz);
         const Iy = new Float64Array(sz);
 
-        const openPenalty = gapOp + gapEx;
+        // Gap conventions:
+        // - 'affine' (EMBOSS Gotoh): k-gap costs gapOp + (k - 1) * gapEx
+        // - 'ncbi_affine' (NCBI BLAST): k-gap costs gapOp + k * gapEx
+        const openPenalty = gapMath === 'ncbi_affine' ? (gapOp + gapEx) : gapOp;
         const extendPenalty = gapEx;
 
         M_mat[0] = 0;
@@ -89,7 +100,7 @@ export function buildDPMatrix(s1, s2, isLocal, gapMath, gapOp, gapEx, matrixName
                 H[idx] = 0; TB[idx] = ALIGNMENT_TB.STOP;
             } else {
                 M_mat[idx] = NEG_INF;
-                Ix[idx] = -affineGapPenalty(i, openPenalty, extendPenalty); // Pure Needleman-Wunsch penalized end gap
+                Ix[idx] = penalizeEndGaps ? -affineGapPenalty(i, endGapOpen, endGapExtend) : 0;
                 Iy[idx] = NEG_INF;
                 H[idx] = Ix[idx];
                 let tbM = 0;
@@ -107,7 +118,7 @@ export function buildDPMatrix(s1, s2, isLocal, gapMath, gapOp, gapEx, matrixName
             } else {
                 M_mat[idx] = NEG_INF;
                 Ix[idx] = NEG_INF;
-                Iy[idx] = -affineGapPenalty(j, openPenalty, extendPenalty); // Pure Needleman-Wunsch penalized end gap
+                Iy[idx] = penalizeEndGaps ? -affineGapPenalty(j, endGapOpen, endGapExtend) : 0;
                 H[idx] = Iy[idx];
                 let tbM = 0;
                 let tbIx = 0;
@@ -130,25 +141,37 @@ export function buildDPMatrix(s1, s2, isLocal, gapMath, gapOp, gapEx, matrixName
                 let ixVal = Ix[diagI];
                 let iyVal = Iy[diagI];
                 let bestDiag = Math.max(mVal, ixVal, iyVal);
-                if (isLocal && bestDiag < 0) bestDiag = 0;
+                let tbM = 0; // 0=M, 1=Ix, 2=Iy, 3=STOP (local restart)
+
+                if (isLocal && bestDiag <= 0) {
+                    bestDiag = 0;
+                    tbM = 3;
+                } else if (bestDiag === mVal) {
+                    tbM = 0;
+                } else if (bestDiag === ixVal) {
+                    tbM = 1;
+                } else {
+                    tbM = 2;
+                }
 
                 const sc = getMatrixScore(s1[i - 1], s2[j - 1], matrixName, customMatch, customMismatch);
                 M_mat[idx] = bestDiag + sc;
 
-                let tbM = 0; // Which matrix led to bestDiag?
-                if (bestDiag === mVal) tbM = 0;
-                else if (bestDiag === ixVal) tbM = 1;
-                else tbM = 2;
-
-                // Ix
-                let ixOpen = M_mat[upI] - openPenalty;
-                let ixExt = Ix[upI] - extendPenalty;
+                // Ix (gap in seq2 — trailing end gap when j === m in global mode)
+                const isTrailingX = !isLocal && j === m;
+                const xOpenCost = isTrailingX ? (penalizeEndGaps ? endGapOpen : 0) : openPenalty;
+                const xExtCost = isTrailingX ? (penalizeEndGaps ? endGapExtend : 0) : extendPenalty;
+                let ixOpen = M_mat[upI] - xOpenCost;
+                let ixExt = Ix[upI] - xExtCost;
                 Ix[idx] = Math.max(ixOpen, ixExt);
                 let tbIx = (Ix[idx] === ixExt && ixExt >= ixOpen) ? 1 : 0;
 
-                // Iy
-                let iyOpen = M_mat[leftI] - openPenalty;
-                let iyExt = Iy[leftI] - extendPenalty;
+                // Iy (gap in seq1 — trailing end gap when i === n in global mode)
+                const isTrailingY = !isLocal && i === n;
+                const yOpenCost = isTrailingY ? (penalizeEndGaps ? endGapOpen : 0) : openPenalty;
+                const yExtCost = isTrailingY ? (penalizeEndGaps ? endGapExtend : 0) : extendPenalty;
+                let iyOpen = M_mat[leftI] - yOpenCost;
+                let iyExt = Iy[leftI] - yExtCost;
                 Iy[idx] = Math.max(iyOpen, iyExt);
                 let tbIy = (Iy[idx] === iyExt && iyExt >= iyOpen) ? 1 : 0;
 

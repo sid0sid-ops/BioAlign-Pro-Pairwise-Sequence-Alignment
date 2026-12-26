@@ -107,35 +107,40 @@
                 title="Toggle Light/Dark Theme">
                 <i id="themeIcon" class="fa-solid fa-moon text-black dark:text-white"></i>
             </button>
-            <div class="flex items-center gap-4">
+            <div id="nav-desktop-links" class="flex items-center gap-4">
                 <a href="https://sid0sid-ops.github.io/BioAlign-Pro-Homepage/" target="_blank"
                     class="flex items-center gap-2 px-3 py-1 hover:bg-black/5 dark:hover:bg-white/10 hover:text-black dark:hover:text-white rounded-full transition-colors focus:outline-none"
-                    title="Reload / Home">
+                    title="Go to Home">
                     <i class="fa-solid fa-house"></i> <span class="hidden sm:inline">Home</span>
                 </a>
                 <a href="https://sid0sid-ops.github.io/BioAlign-Pro-Contact/" target="_blank"
-                    class="px-3 py-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 hover:text-black dark:hover:text-white transition-colors border border-black dark:border-white">Contact</a>
-            </div>
-
-            <!-- Mobile Hamburger Menu Toggle -->
-            <button id="mobileMenuBtn"
-                class="md:hidden w-8 h-8 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors focus:outline-none text-black dark:text-white">
-                <i class="fa-solid fa-bars text-lg"></i>
-            </button>
-
-            <!-- Mobile Menu Dropdown -->
-            <div id="mobileMenu"
-                class="hidden absolute top-full mt-2 right-4 w-48 bg-surface border border-border rounded-xl shadow-xl flex flex-col py-2 z-50 animate-slide-up">
-                <a href="https://sid0sid-ops.github.io/BioAlign-Pro-Homepage/" target="_blank"
-                    class="w-full text-left px-4 py-3 text-black dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors flex items-center gap-3">
-                    <i class="fa-solid fa-house w-4"></i> Home
-                </a>
-                <div class="h-px bg-border w-full my-1"></div>
-                <a href="https://sid0sid-ops.github.io/BioAlign-Pro-Contact/" target="_blank"
-                    class="w-full text-left px-4 py-3 text-black dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors flex items-center gap-3 font-semibold">
-                    <i class="fa-solid fa-envelope w-4"></i> Contact
+                    class="px-3 py-1 bg-surface hover:bg-black/5 dark:hover:bg-white/10 text-black dark:text-white rounded-full transition-colors border border-border"
+                    title="Go to Contact">
+                    Contact
                 </a>
             </div>
+
+        </div>
+
+        <!-- Mobile Hamburger Menu Toggle -->
+        <button id="mobileMenuBtn"
+            class="md:hidden w-8 h-8 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors focus:outline-none text-black dark:text-white">
+            <i class="fa-solid fa-bars text-lg"></i>
+        </button>
+
+        <!-- Mobile Menu Dropdown -->
+        <div id="mobileMenu"
+            class="hidden absolute top-full mt-2 right-4 w-48 bg-surface border border-border rounded-xl shadow-xl flex flex-col py-2 z-50 animate-slide-up">
+            <a href="https://sid0sid-ops.github.io/BioAlign-Pro-Homepage/" target="_blank"
+                class="w-full text-left px-4 py-3 text-black dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors flex items-center gap-3">
+                <i class="fa-solid fa-house w-4"></i> Home
+            </a>
+            <div class="h-px bg-border w-full my-1"></div>
+            <a href="https://sid0sid-ops.github.io/BioAlign-Pro-Contact/" target="_blank"
+                class="w-full text-left px-4 py-3 text-black dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors flex items-center gap-3 font-semibold">
+                <i class="fa-solid fa-envelope w-4"></i> Contact
+            </a>
+        </div>
         </div>
     </nav>
 
@@ -460,6 +465,25 @@
                                    hover:shadow-[0_6px_20px_rgba(0,0,0,0.23)] dark:hover:shadow-[0_6px_20px_rgba(255,255,255,0.23)] hover:-translate-y-1">
                             <i class="fa-solid fa-bolt"></i> Compute Alignment
                         </button>
+                        <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+                            <button id="btnCompareAll" type="button"
+                                class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-border bg-surface hover:bg-black/5 dark:hover:bg-white/10 text-black dark:text-white transition-colors">
+                                <i class="fa-solid fa-code-compare text-primary mr-1"></i> Compare EMBOSS vs. NCBI
+                            </button>
+                            <button id="btnSweepMatrices" type="button"
+                                class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-border bg-surface hover:bg-black/5 dark:hover:bg-white/10 text-black dark:text-white transition-colors">
+                                <i class="fa-solid fa-table-cells text-emerald-500 mr-1"></i> Sweep Matrices
+                            </button>
+                            <button id="btnCopyShareLink" type="button"
+                                class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-border bg-surface hover:bg-black/5 dark:hover:bg-white/10 text-black dark:text-white transition-colors"
+                                title="Shares parameters & public NCBI accessions only — never raw sequences">
+                                <i class="fa-solid fa-link text-blue-500 mr-1"></i> Share Link
+                            </button>
+                        </div>
+                        <p class="mt-2.5 text-[11px] text-center text-muted flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-shield-halved text-emerald-500"></i>
+                            100% Client-Side &middot; Sequences never leave your browser
+                        </p>
                     </div>
 
                 </div>
@@ -646,7 +670,8 @@
                                     <select id="paramGapMath"
                                         class="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-gray-900 dark:text-gray-200 focus:outline-none focus:border-black dark:focus:border-white focus:ring-1 focus:ring-black dark:focus:ring-white transition-all">
                                         <option value="affine">Affine Gap (EMBOSS Style)</option>
-                                        <option value="linear">Linear Gap (NCBI / BLAST)</option>
+                                        <option value="ncbi_affine">Affine Gap (NCBI / BLAST)</option>
+                                        <option value="linear">Linear Gap (Textbook)</option>
                                     </select>
                                 </div>
 
@@ -744,6 +769,9 @@
             </div>
 
             </div>
+
+            <!-- Side-by-Side Comparison Lab Panel -->
+            <div id="comparisonResultsSection" class="hidden mt-4 animate-slide-up"></div>
 
             <!-- Result Panel (Hidden initially) -->
             <div id="resultsSection" class="hidden flex-col gap-6 mt-4 animate-slide-up">
@@ -909,8 +937,8 @@
                         </button>
 
                         <!-- Dropdown Export Button -->
-                        <div class="relative">
-                            <button onclick="document.getElementById('exportMenu').classList.toggle('hidden')"
+                        <div id="exportMenuWrapper" class="relative">
+                            <button id="exportMenuBtn" type="button" onclick="document.getElementById('exportMenu').classList.toggle('hidden')"
                                 class="text-sm bg-primary text-white px-5 py-2.5 rounded-lg shadow-lg hover:bg-primary/80 transition-colors font-medium flex items-center gap-2 whitespace-nowrap focus:outline-none">
                                 <i class="fa-solid fa-file-arrow-down"></i> Export Alignment <i
                                     class="fa-solid fa-chevron-down ml-1 text-xs"></i>

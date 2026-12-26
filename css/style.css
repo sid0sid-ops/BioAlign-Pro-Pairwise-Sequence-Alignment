@@ -561,3 +561,21 @@ section+section {
 .card-soft:hover::before {
     opacity: 1;
 }
+
+/* ==========================================================
+   Navbar: hide desktop links on mobile (< 768px),
+   show alongside theme toggle on desktop (≥ 768px).
+   The hamburger already uses md:hidden so they are mutually
+   exclusive at this breakpoint.
+   ========================================================== */
+@media (max-width: 767px) {
+    #nav-desktop-links {
+        display: none;
+    }
+}
+
+@media (min-width: 768px) {
+    #nav-desktop-links {
+        display: flex;
+    }
+}

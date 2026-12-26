@@ -11,6 +11,8 @@
  * @pipeline Handles all non-computation DOM events up until the user hits the Compute button. Manages DNA vs Protein states, fetches NCBI sequences asynchronously via eutils, and toggles parameters.
  */
 import { updateState, getState } from './state.js';
+import { validateAccessionForMode, fetchSequenceFromNCBI } from '../services/ncbiApi.js';
+import { escapeHtml } from '../core/htmlEscape.js';
 
 export const PROTEIN_CHARS = /^[ACDEFGHIKLMNPQRSTVWYBZXUO*-]+$/i;
 export const DNA_RNA_CHARS = /^[ACGTURYMKSWBDHVN-]+$/i;
@@ -155,20 +157,71 @@ export function clearSeq(seqNum) {
     switchTab(seqNum, 'manual');
 }
 
+const BUILTIN_EXAMPLES = {
+    dna1: '>Human_TP53_Exon4_partial\nATGGACTATTCCTGAGTCTCCAGGTGAAATAGTGCCAACAATAAAAACTATCCCCCAGGC\nCCTCTCATCTAATCCTGTGAAAACCCAGGTCCAGGAGGCTTTCCAACTCCCACATCAGGC\nAACTCAAAACCTGGACCCTGCTTCTA',
+    dna2: '>Mouse_TP53_Exon4_partial\nATGGATTATTCCTGAGTCCCAAGGTGAAATAGTGCGAACAATGAAGACTATCCCCCAAGC\nCCTCTCACCTAATCCCGTGAAAACCCAGGTCCAGGAGGCTTTCCAACTCCCACACCAGGC\nAACTCAAAACATGGACTCTTCTTCTA',
+    protein1: '>sp|P69905|HBA_HUMAN Hemoglobin subunit alpha\nMVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSHGSAQVKGHG\nKKVADALTNAVAHVDDMPNALSALSDLHAHKLRVDPVNFKLLSHCLLVTLAAHLPAEFTP\nAVHASLDKFLASVSTVLTSKYR',
+    protein2: '>sp|P68871|HBB_HUMAN Hemoglobin subunit beta\nMVHLTPEEKSAVTALWGKVNVDEVGGEALGRLLVVYPWTQRFFESFGDLSTPDAVMGNPK\nVKAHGKKVLGAFSDGLAHLDNLKGTFATLSELHCDKLHVDPENFRLLGNVLVCVLAHHFG\nKEFTPPVQAAYQKVVAGVANALAHKYH'
+};
+
 export function loadExample(seqNum) {
-    let ex = "";
-    if (getSeqType() === 'dna') {
-        ex = seqNum === 1
-            ? ">Human_TP53_Exon4_partial\nATGGACTATTCCTGAGTCTCCAGGTGAAATAGTGCCAACAATAAAAACTATCCCCCAGGC\nCCTCTCATCTAATCCTGTGAAAACCCAGGTCCAGGAGGCTTTCCAACTCCCACATCAGGC\nAACTCAAAACCTGGACCCTGCTTCTA"
-            : ">Mouse_TP53_Exon4_partial\nATGGATTATTCCTGAGTCCCAAGGTGAAATAGTGCGAACAATGAAGACTATCCCCCAAGC\nCCTCTCACCTAATCCCGTGAAAACCCAGGTCCAGGAGGCTTTCCAACTCCCACACCAGGC\nAACTCAAAACATGGACTCTTCTTCTA";
-    } else {
-        ex = seqNum === 1
-            ? ">sp|P69905|HBA_HUMAN Hemoglobin subunit alpha\nMVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSHGSAQVKGHG\nKKVADALTNAVAHVDDMPNALSALSDLHAHKLRVDPVNFKLLSHCLLVTLAAHLPAEFTP\nAVHASLDKFLASVSTVLTSKYR"
-            : ">sp|P68871|HBB_HUMAN Hemoglobin subunit beta\nMVHLTPEEKSAVTALWGKVNVDEVGGEALGRLLVVYPWTQRFFESFGDLSTPDAVMGNPK\nVKAHGKKVLGAFSDGLAHLDNLKGTFATLSELHCDKLHVDPENFRLLGNVLVCVLAHHFG\nKEFTPPVQAAYQKVVAGVANALAHKYH";
-    }
+    const key = (getSeqType() === 'dna' ? 'dna' : 'protein') + seqNum;
+    const ex = BUILTIN_EXAMPLES[key] || '';
     const el = document.getElementById('seq' + seqNum);
     if (el) el.value = ex;
     switchTab(seqNum, 'manual');
+}
+
+/**
+ * Clears stale results, NCBI fetched buffers, and incompatible or built-in
+ * example sequences from the previous sequence type when switching Protein <-> DNA.
+ */
+export function resetInputsForSequenceType(newType) {
+    const otherType = newType === 'dna' ? 'protein' : 'dna';
+    const validPattern = newType === 'dna' ? DNA_RNA_CHARS : PROTEIN_CHARS;
+    const normalize = (s) => String(s || '').replace(/\r\n/g, '\n').trim();
+
+    [1, 2].forEach((seqNum) => {
+        const el = document.getElementById('seq' + seqNum);
+        if (el) {
+            const cur = normalize(el.value);
+            const prevEx = normalize(BUILTIN_EXAMPLES[otherType + seqNum]);
+            if (cur && cur === prevEx) {
+                // Swap built-in example automatically to the matching new sequence type
+                el.value = BUILTIN_EXAMPLES[newType + seqNum] || '';
+            } else if (cur) {
+                const sanitized = sanitizeSequence(cur);
+                if (sanitized && !validPattern.test(sanitized)) {
+                    el.value = '';
+                }
+            }
+        }
+
+        // Clear cached NCBI fetched sequences and status badges
+        const ext = document.getElementById('seq' + seqNum + '-ext');
+        if (ext) {
+            ext.value = '';
+            ext.classList.add('hidden');
+            ext.removeAttribute('data-desc');
+        }
+        const search = document.getElementById('ncbi-search-' + seqNum);
+        if (search) search.value = '';
+        const status = document.getElementById('ncbi-status-' + seqNum);
+        if (status) {
+            status.innerHTML = '';
+            status.classList.add('hidden');
+        }
+    });
+
+    if (typeof window !== 'undefined') window.lastAlignmentResult = null;
+    document.getElementById('recomputeMsg')?.classList.add('hidden');
+    ['resultsSection', 'comparisonResultsSection'].forEach((id) => {
+        const panel = document.getElementById(id);
+        if (panel) {
+            panel.classList.add('hidden');
+            panel.classList.remove('flex');
+        }
+    });
 }
 
 export function switchTab(seqNum, tabName) {
@@ -237,7 +290,7 @@ export function showToast(message, type = 'info') {
             : 'bg-surface/90 border-border text-white');
     const ic = type === 'success' ? 'fa-check-circle' : (type === 'error' ? 'fa-circle-xmark' : 'fa-info-circle');
     t.className = `flex items-center gap-3 px-4 py-3 rounded-lg border backdrop-blur-md shadow-lg transform transition-all translate-y-10 opacity-0 ${cl}`;
-    t.innerHTML = `<i class="fa-solid ${ic}"></i> <span class="font-medium text-sm">${message}</span>`;
+    t.innerHTML = `<i class="fa-solid ${ic}"></i> <span class="font-medium text-sm">${escapeHtml(message)}</span>`;
     // Limit toast stack to 5 to prevent DOM bloat on rapid-fire calls
     if (container.children.length >= 5) container.removeChild(container.firstChild);
     container.appendChild(t);
@@ -275,13 +328,11 @@ export async function fetchNCBI(seqNum) {
     const input = document.getElementById('ncbi-search-' + seqNum);
     if (!input) return;
     const val = input.value.trim();
-    if (val.length < 4) { showToast("Please enter a valid Accession ID", "error"); return; }
-    const acc = val.toUpperCase();
-    let isProt = acc.includes('_') ? /^[ANXWY]P_/.test(acc) : /^[A-Z]{3}\d{5,7}$/.test(acc);
-    let isNuc = acc.includes('_') ? /^[NX][MRCGTW]_/.test(acc) : (/^[A-Z]{1}\d{5}$/.test(acc) || /^[A-Z]{2}\d{6}$/.test(acc) || /^[A-Z]{4}\d{8,9}$/.test(acc));
-
-    if (getSeqType() === 'protein' && isNuc) { showToast("Error: DNA/RNA accession in Protein mode.", "error"); return; }
-    if (getSeqType() === 'dna' && isProt) { showToast("Error: Protein accession in DNA/RNA mode.", "error"); return; }
+    const validation = validateAccessionForMode(val, getSeqType());
+    if (!validation.valid) {
+        showToast(validation.error, 'error');
+        return;
+    }
 
     await executeFetch(seqNum, val);
 }
@@ -294,25 +345,18 @@ async function executeFetch(seqNum, accessionId) {
     if (b) { b.disabled = true; b.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`; }
 
     try {
-        const dbType = getSeqType() === 'protein' ? 'protein' : 'nuccore';
-        const url = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=${dbType}&id=${encodeURIComponent(accessionId)}&rettype=fasta&retmode=text`;
-        const r = await fetch(url);
-        if (!r.ok) throw new Error(`HTTP Error: ${r.status}`);
-        const d = await r.text();
-        if (d.toLowerCase().includes("error") || !d.trim().startsWith(">")) throw new Error("Invalid format or ID not found.");
-        let seq = "", desc = "";
-        for (let l of d.split(/\r?\n/)) {
-            if (l.trim().startsWith('>')) { if (!desc) desc = l.trim().substring(1); continue; }
-            seq += l.trim();
-        }
-        if (t) { t.value = seq; t.classList.remove('hidden'); t.setAttribute('data-desc', desc); }
-        if (s) s.innerHTML = `<i class="fa-solid fa-check text-emerald-400"></i> <span class="text-emerald-400 text-xs font-semibold">Ready.</span>`;
-        showToast(`Loaded ${desc}`, "success");
+        const result = await fetchSequenceFromNCBI(accessionId, getSeqType(), {
+            apiKey: window.BIOALIGN_CONFIG?.ncbiApiKey || '',
+            email: window.BIOALIGN_CONFIG?.ncbiEmail || ''
+        });
+        if (t) { t.value = result.sequence; t.classList.remove('hidden'); t.setAttribute('data-desc', result.description); }
+        if (s) s.innerHTML = `<i class="fa-solid fa-check text-emerald-400"></i> <span class="text-emerald-400 text-xs font-semibold">Ready (${result.length} residues).</span>`;
+        showToast(`Loaded ${result.description}`, 'success');
     } catch (e) {
-        if (s) s.innerHTML = `<i class="fa-solid fa-circle-xmark text-destructive"></i> <span class="text-destructive text-xs font-semibold">${e.message}</span>`;
-        if (t) { t.classList.add('hidden'); t.value = ""; t.removeAttribute('data-desc'); }
+        if (s) s.innerHTML = `<i class="fa-solid fa-circle-xmark text-destructive"></i> <span class="text-destructive text-xs font-semibold">${escapeHtml(e.message)}</span>`;
+        if (t) { t.classList.add('hidden'); t.value = ''; t.removeAttribute('data-desc'); }
     } finally {
-        if (b) { b.disabled = false; b.innerText = "Fetch"; }
+        if (b) { b.disabled = false; b.innerText = 'Fetch'; }
     }
 }
 

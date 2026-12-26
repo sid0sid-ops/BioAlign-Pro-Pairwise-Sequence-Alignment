@@ -13,7 +13,7 @@ export let state = {
         gapOpen: 10,
         gapExtend: 0.5,
         wordSize: 3,
-        expectThreshold: 0.05,
+        expectThreshold: 10,
         dbSize: null,
         penalizeEndGaps: false,
         endGapOpen: 10,
@@ -43,8 +43,13 @@ export function updateState(action, payload) {
             state.ui.userModifiedGap = false;
             state.sequenceType = payload;
             if (state.sequenceType === 'dna') {
-                state.scoringMode = 'CUSTOM';
-                state.parameters.matrix = 'DNAFULL';
+                if (state.alignmentType === 'blast') {
+                    state.scoringMode = 'CUSTOM';
+                    state.parameters.matrix = 'BLASTN';
+                } else {
+                    state.scoringMode = 'MATRIX';
+                    state.parameters.matrix = 'DNAFULL';
+                }
             } else if (state.sequenceType === 'protein') {
                 state.scoringMode = 'MATRIX';
                 state.parameters.matrix = 'BLOSUM62';
@@ -53,7 +58,14 @@ export function updateState(action, payload) {
         case 'SET_ALIGNMENT_TYPE':
             state.ui.userModifiedGap = false;
             state.alignmentType = payload;
-            if (payload === 'blast' && state.sequenceType === 'dna') state.parameters.matrix = 'BLASTN';
+            if (payload === 'blast' && state.sequenceType === 'dna') {
+                state.parameters.matrix = 'BLASTN';
+            } else if (payload === 'global' && state.sequenceType === 'dna' && state.parameters.matrix === 'BLASTN') {
+                state.parameters.matrix = 'DNAFULL';
+                state.gapMode = 'affine';
+            } else if (payload === 'global' && state.sequenceType === 'protein') {
+                state.gapMode = 'affine';
+            }
             break;
         case 'SET_SCORING_MODE':
             if (state.sequenceType === 'dna') {
@@ -86,10 +98,10 @@ export function updateState(action, payload) {
         state.gapMode = 'affine';
         if (state.parameters.matrix === 'BLASTN') state.parameters.matrix = 'DNAFULL';
     } else if (state.alignmentType === 'blast') {
-        state.gapMode = 'linear';
+        state.gapMode = 'ncbi_affine';
     }
 
-    if (state.parameters.matrix === 'BLASTN' && state.alignmentType !== 'local') {
+    if (state.parameters.matrix === 'BLASTN' && state.alignmentType !== 'local' && state.alignmentType !== 'blast') {
         state.gapMode = 'linear';
     }
 
@@ -101,7 +113,7 @@ export function updateState(action, payload) {
             if (!state.parameters.matrix || state.parameters.matrix === 'BLASTN') {
                 state.parameters.matrix = 'DNAFULL';
             }
-        } else if (state.gapMode === 'linear') {
+        } else if (state.gapMode === 'linear' || state.gapMode === 'ncbi_affine') {
             state.scoringMode = 'CUSTOM';
         }
     }

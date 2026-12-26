@@ -10,7 +10,8 @@ import {
     switchTab,
     handleFileDrop,
     handleFileUpload,
-    fetchNCBI
+    fetchNCBI,
+    resetInputsForSequenceType
 } from './inputController.js';
 
 import { initBgAnimation } from '../js/bgAnimation.js';
@@ -46,6 +47,8 @@ export function initUIController() {
     bindAndListen('paramExpectThreshold', 'SET_PARAMETER', 'expectThreshold');
     bindAndListen('paramDbSize', 'SET_PARAMETER', 'dbSize');
     bindAndListen('paramGapMath', 'SET_GAP_MODE', null, 'change');
+    bindAndListen('paramEndGapOpen', 'SET_PARAMETER', 'endGapOpen');
+    bindAndListen('paramEndGapExtend', 'SET_PARAMETER', 'endGapExtend');
 
     // DNA Scoring Mode Toggle
     document.getElementById('scoringModeCustom')?.addEventListener('click', () => updateState('SET_SCORING_MODE', 'CUSTOM'));
@@ -59,15 +62,18 @@ export function initUIController() {
         });
     });
 
-    // Sequence type toggle — single dispatch through state. setSequenceType also
-    // updates button classes and textarea placeholders (visual-only, no state side-effects).
+    // Sequence type toggle — dispatch state, update visuals, and reset/swap stale inputs.
     document.getElementById('typeProteinBtn')?.addEventListener('click', () => {
+        if (getState().sequenceType === 'protein') return;
         updateState('SET_SEQUENCE_TYPE', 'protein');
-        setSequenceType('protein'); // purely for button class + placeholder updates
+        setSequenceType('protein');
+        resetInputsForSequenceType('protein');
     });
     document.getElementById('typeDnaBtn')?.addEventListener('click', () => {
+        if (getState().sequenceType === 'dna') return;
         updateState('SET_SEQUENCE_TYPE', 'dna');
-        setSequenceType('dna'); // purely for button class + placeholder updates
+        setSequenceType('dna');
+        resetInputsForSequenceType('dna');
     });
 
     // Landing card navigation (SPA hash routing)
@@ -79,6 +85,28 @@ export function initUIController() {
     // Global Nav Links
     document.getElementById('themeToggleBtn')?.addEventListener('click', () => toggleTheme());
     document.getElementById('mobileMenuBtn')?.addEventListener('click', () => document.getElementById('mobileMenu')?.classList.toggle('hidden'));
+
+    // Dismiss dropdown popups (#exportMenu, #mobileMenu) when clicking outside or pressing Escape
+    document.addEventListener('click', (e) => {
+        const exportWrap = document.getElementById('exportMenuWrapper');
+        const exportMenu = document.getElementById('exportMenu');
+        if (exportMenu && !exportMenu.classList.contains('hidden') && exportWrap && !exportWrap.contains(e.target)) {
+            exportMenu.classList.add('hidden');
+        }
+
+        const mobileMenu = document.getElementById('mobileMenu');
+        const mobileBtn = document.getElementById('mobileMenuBtn');
+        if (mobileMenu && !mobileMenu.classList.contains('hidden') && !mobileMenu.contains(e.target) && !mobileBtn?.contains(e.target)) {
+            mobileMenu.classList.add('hidden');
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            document.getElementById('exportMenu')?.classList.add('hidden');
+            document.getElementById('mobileMenu')?.classList.add('hidden');
+        }
+    });
 
     // Sequence Workspace interactions
     [1, 2].forEach(n => {
@@ -107,7 +135,11 @@ export function initUIController() {
         toggleAdvancedOptions();
     });
     document.getElementById('btnResetGapsGroup')?.addEventListener('click', () => updateState('RESET_GAP_OVERRIDES'));
-    document.getElementById('paramEndGaps')?.addEventListener('change', (e) => document.getElementById('endGapParams')?.classList.toggle('hidden', !e.target.checked));
+    document.getElementById('paramEndGaps')?.addEventListener('change', (e) => {
+        const checked = Boolean(e.target.checked);
+        updateState('SET_PARAMETER', { key: 'penalizeEndGaps', value: checked });
+        document.getElementById('endGapParams')?.classList.toggle('hidden', !checked);
+    });
 
     // Trigger initial render
     updateState('INIT');
@@ -143,6 +175,12 @@ function render(state, derivedUI) {
     setVal('paramWordSize', state.parameters.wordSize);
     setVal('paramExpectThreshold', state.parameters.expectThreshold);
     setVal('paramGapMath', state.gapMode);
+    setVal('paramEndGapOpen', state.parameters.endGapOpen);
+    setVal('paramEndGapExtend', state.parameters.endGapExtend);
+    const endGapsChk = document.getElementById('paramEndGaps');
+    if (endGapsChk) endGapsChk.checked = Boolean(state.parameters.penalizeEndGaps);
+    const endGapParamsEl = document.getElementById('endGapParams');
+    if (endGapParamsEl) endGapParamsEl.classList.toggle('hidden', !state.parameters.penalizeEndGaps || !visibility.endGaps);
 
     // Update Slider UI Gradients
     const gapOpenEl = document.getElementById('paramGapOpen');
@@ -156,6 +194,21 @@ function render(state, derivedUI) {
             void el.offsetWidth;
             el.classList.add('animate-value-glow');
         }
+    }
+
+    const endGapOpenEl = document.getElementById('paramEndGapOpen');
+    const endGapExtEl = document.getElementById('paramEndGapExtend');
+    if (endGapOpenEl) {
+        animateTextValue('endGapOpenVal', state.parameters.endGapOpen);
+        const max = parseFloat(endGapOpenEl.max) || 20;
+        const pct = ((state.parameters.endGapOpen / max) * 100).toFixed(1);
+        endGapOpenEl.style.background = `linear-gradient(to right,var(--primary) ${pct}%,var(--chip-bg) ${pct}%)`;
+    }
+    if (endGapExtEl) {
+        animateTextValue('endGapExtVal', state.parameters.endGapExtend);
+        const max = parseFloat(endGapExtEl.max) || 5;
+        const pct = ((state.parameters.endGapExtend / max) * 100).toFixed(1);
+        endGapExtEl.style.background = `linear-gradient(to right,var(--primary) ${pct}%,var(--chip-bg) ${pct}%)`;
     }
 
     if (gapOpenEl) {

@@ -65,9 +65,13 @@ import {
 } from '../ui/inputController.js';
 
 import { initUIController } from '../ui/uiController.js';
-import { getState } from '../ui/state.js';
+import { getState, updateState } from '../ui/state.js';
 
 import { updateResultUI } from '../ui/resultsController.js';
+import { renderComparisonPanel } from '../ui/comparisonController.js';
+import { compareAllModes, compareMatrices } from '../core/comparisonEngine.js';
+import { buildShareHash, parseShareHash } from '../core/shareLink.js';
+import { runAlignmentSync } from '../core/alignmentEngine.js';
 import { setupMatrixUI } from '../visualization/heatmapRenderer.js';
 import { downloadAlignmentTXT, downloadAlignmentCSV, downloadAlignmentJSON } from '../export/embossFormatter.js';
 import { downloadAlignmentFASTA } from '../export/fastaExport.js';
@@ -104,10 +108,35 @@ document.addEventListener('DOMContentLoaded', () => {
     // setupMatrixUI() is now handled by the state-driven render() in uiController.js. -> Actually it was missing!
     setupMatrixUI();
 
-    // PHASE 3: SPA Hash Router
+    // PHASE 3: SPA Hash Router (+ Shareable Reproducibility Permalinks)
     function handleRoute() {
-        const hash = window.location.hash || '#/pairwise-sequence-alignment';
-        const route = hash.replace('#/', '');
+        const rawHash = window.location.hash || '#/pairwise-sequence-alignment';
+        const route = rawHash.replace(/^#\/?/, '').split('?')[0];
+        const shared = parseShareHash(rawHash);
+
+        if (shared) {
+            if (shared.seqType) {
+                updateState('SET_SEQUENCE_TYPE', shared.seqType);
+                setSequenceType(shared.seqType);
+            }
+            if (shared.algo) startAlignmentMode(shared.algo);
+            if (shared.gapMath) updateState('SET_GAP_MODE', shared.gapMath);
+            if (shared.matrix) updateState('SET_PARAMETER', { key: 'matrix', value: shared.matrix });
+            if (shared.gapOpen !== null) updateState('SET_PARAMETER', { key: 'gapOpen', value: shared.gapOpen });
+            if (shared.gapExtend !== null) updateState('SET_PARAMETER', { key: 'gapExtend', value: shared.gapExtend });
+            if (shared.penalizeEndGaps !== null) updateState('SET_PARAMETER', { key: 'penalizeEndGaps', value: shared.penalizeEndGaps });
+            if (shared.queryAcc) {
+                switchTab(1, 'ncbi');
+                const el1 = document.getElementById('ncbi-search-1');
+                if (el1) el1.value = shared.queryAcc;
+            }
+            if (shared.subjectAcc) {
+                switchTab(2, 'ncbi');
+                const el2 = document.getElementById('ncbi-search-2');
+                if (el2) el2.value = shared.subjectAcc;
+            }
+            return;
+        }
 
         if (route === 'pairwise-sequence-alignment' || route === 'home' || !route) {
             returnToLanding();
@@ -121,6 +150,57 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.addEventListener('hashchange', handleRoute);
     handleRoute(); // Process route natively on load
+
+    // Compare All Modes (EMBOSS vs NCBI Showdown)
+    document.getElementById('btnCompareAll')?.addEventListener('click', () => {
+        const s1 = getRawSequence(1);
+        const s2 = getRawSequence(2);
+        if (!validateSequence(s1, 1) || !validateSequence(s2, 2)) return;
+        const appState = getState();
+        const seqType = getSeqType();
+        const cmp = compareAllModes(s1, s2, seqType, {
+            databaseSize: appState.parameters.dbSize,
+            wordSize: seqType === 'dna' ? 11 : (Number(appState.parameters.wordSize) || 3)
+        });
+        renderComparisonPanel('comparisonResultsSection', cmp);
+        document.getElementById('comparisonResultsSection')?.scrollIntoView({ behavior: 'smooth' });
+        showToast(`Compared 4 modes locally in ${cmp.elapsedMs} ms`, 'success');
+    });
+
+    // Sweep Matrices
+    document.getElementById('btnSweepMatrices')?.addEventListener('click', () => {
+        const s1 = getRawSequence(1);
+        const s2 = getRawSequence(2);
+        if (!validateSequence(s1, 1) || !validateSequence(s2, 2)) return;
+        const cmp = compareMatrices(s1, s2, getSeqType(), getCurrentAlgo() || 'local');
+        renderComparisonPanel('comparisonResultsSection', cmp);
+        document.getElementById('comparisonResultsSection')?.scrollIntoView({ behavior: 'smooth' });
+        showToast(`Swept ${cmp.rows.length} matrices locally in ${cmp.elapsedMs} ms`, 'success');
+    });
+
+    // Copy Zero-Backend Share Link
+    document.getElementById('btnCopyShareLink')?.addEventListener('click', () => {
+        const st = getState();
+        const qAcc = getActiveTab(1) === 'ncbi' ? document.getElementById('ncbi-search-1')?.value : '';
+        const sAcc = getActiveTab(2) === 'ncbi' ? document.getElementById('ncbi-search-2')?.value : '';
+        const hash = buildShareHash({
+            algo: getCurrentAlgo() || 'global',
+            seqType: st.sequenceType,
+            matrix: st.parameters.matrix,
+            gapMath: st.gapMode,
+            gapOpen: st.parameters.gapOpen,
+            gapExtend: st.parameters.gapExtend,
+            penalizeEndGaps: st.parameters.penalizeEndGaps,
+            queryAcc: qAcc,
+            subjectAcc: sAcc
+        });
+        const fullUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+        navigator.clipboard?.writeText(fullUrl).then(
+            () => showToast('Shareable reproducibility link copied!', 'success'),
+            () => showToast('Link generated in address bar.', 'info')
+        );
+        window.history.replaceState(null, '', hash);
+    });
 
     const _alignmentCache = new Map();
     const MAX_SEQ_LENGTH = 50000;
@@ -175,11 +255,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const matrixName = appState.parameters.matrix;
             const dbSize = appState.parameters.dbSize;
             const expectThresh = appState.parameters.expectThreshold;
+            const endGapOptions = {
+                penalizeEndGaps: Boolean(appState.parameters.penalizeEndGaps),
+                endGapOpen: Number(appState.parameters.endGapOpen),
+                endGapExtend: Number(appState.parameters.endGapExtend),
+                wordSize: Number(appState.parameters.wordSize) || (getSeqType() === 'dna' ? 11 : 3)
+            };
 
             let customMatch, customMismatch;
             if (appState.sequenceType === 'dna' && appState.scoringMode === 'CUSTOM') {
-                customMatch = appState.parameters.matchScore;
-                customMismatch = appState.parameters.mismatchPenalty;
+                customMatch = Number(appState.parameters.matchScore);
+                customMismatch = Number(appState.parameters.mismatchPenalty);
             }
 
             if (s1.length > MAX_SEQ_LENGTH || s2.length > MAX_SEQ_LENGTH) {
@@ -199,7 +285,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.warn(`[BioAlign] currentAlgo was falsy — resolved from hash: "${resolvedAlgo}"`);
             }
 
-            const cacheKey = `${s1}|${s2}|${matrixName}|${gapOp}|${gapEx}|${resolvedAlgo}|${gapMath}|${getSeqType()}|${expectThresh}`;
+            const cacheKey = `${s1}|${s2}|${matrixName}|${gapOp}|${gapEx}|${resolvedAlgo}|${gapMath}|${getSeqType()}|${expectThresh}|${customMatch ?? ''}|${customMismatch ?? ''}|${endGapOptions.penalizeEndGaps}|${endGapOptions.endGapOpen}|${endGapOptions.endGapExtend}`;
 
             if (_alignmentCache.has(cacheKey)) {
                 window.lastAlignmentResult = _alignmentCache.get(cacheKey);
@@ -218,45 +304,42 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Processing...`;
 
             try {
-                // Offload Dynamic Programming to Web Worker to prevent UI Freeze
-                const worker = new Worker(new URL('../core/alignmentWorker.js', import.meta.url), { type: 'module' });
-                const jobId = Date.now();
+                // Offload Dynamic Programming to Web Worker with synchronous fallback
+                let result;
+                if (typeof Worker !== 'undefined') {
+                    try {
+                        const worker = new Worker(new URL('../core/alignmentWorker.js', import.meta.url), { type: 'module' });
+                        const jobId = Date.now();
 
-                const result = await new Promise((resolve, reject) => {
-                    worker.onmessage = (e) => {
-                        if (e.data.id !== jobId) return;
-
-                        if (e.data.type === 'progress') {
-                            const loaderObj = document.getElementById('loadingOverlay');
-                            if (loaderObj) {
-                                // Currently loader holds a spinner, updating text could be placed here
-                                // console.log(`Progress: ${e.data.stage}... ${e.data.percent}%`);
-                            }
-                            return;
-                        }
-
-                        if (e.data.success) {
-                            resolve(e.data.result);
-                        } else {
-                            reject(new Error(e.data.error || 'Worker error'));
-                        }
-                        worker.terminate();
-                    };
-
-                    worker.onerror = (err) => {
-                        reject(err);
-                        worker.terminate();
-                    };
-
-                    worker.postMessage({
-                        id: jobId,
-                        seq1: s1, seq2: s2, seqType: getSeqType(),
-                        gapMath, gapOp, gapEx, matrixName,
-                        customMatch, customMismatch,
-                        algoType: resolvedAlgo,
-                        databaseSize: dbSize, expectThresh
-                    });
-                });
+                        result = await new Promise((resolve, reject) => {
+                            worker.onmessage = (e) => {
+                                if (e.data.id !== jobId) return;
+                                if (e.data.type === 'progress') return;
+                                if (e.data.success) resolve(e.data.result);
+                                else reject(new Error(e.data.error || 'Worker error'));
+                                worker.terminate();
+                            };
+                            worker.onerror = (err) => {
+                                reject(err);
+                                worker.terminate();
+                            };
+                            worker.postMessage({
+                                id: jobId,
+                                seq1: s1, seq2: s2, seqType: getSeqType(),
+                                gapMath, gapOp, gapEx, matrixName,
+                                customMatch, customMismatch,
+                                algoType: resolvedAlgo,
+                                databaseSize: dbSize, expectThresh,
+                                endGapOptions
+                            });
+                        });
+                    } catch (workerErr) {
+                        console.warn('BioAlign-Pro: Web Worker unavailable, falling back to sync engine.', workerErr);
+                        result = runAlignmentSync(s1, s2, getSeqType(), gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, resolvedAlgo, dbSize, expectThresh, null, endGapOptions);
+                    }
+                } else {
+                    result = runAlignmentSync(s1, s2, getSeqType(), gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, resolvedAlgo, dbSize, expectThresh, null, endGapOptions);
+                }
 
                 window.lastAlignmentResult = result;
                 _alignmentCache.set(cacheKey, result);
@@ -269,23 +352,20 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (err) {
                 console.error(err);
 
-                // 🔥 Only show error if alignment never succeeded
+                const errorTxt = (err.message && err.message.trim() !== '')
+                    ? err.message
+                    : (err.toString() !== '[object Object]'
+                        ? err.toString()
+                        : 'Unknown computation error.');
+
+                showToast('Alignment failed: ' + errorTxt, 'error');
+
                 if (!window.lastAlignmentResult) {
-                    const errorTxt = (err.message && err.message.trim() !== '')
-                        ? err.message
-                        : (err.toString() !== '[object Object]'
-                            ? err.toString()
-                            : 'Unknown computation error.');
-
-                    showToast("Alignment failed: " + errorTxt, "error");
-
                     const rs = document.getElementById('resultsSection');
                     if (rs) {
                         rs.classList.add('hidden');
                         rs.classList.remove('flex');
                     }
-                } else {
-                    console.warn("UI error after successful alignment");
                 }
             } finally {
                 if (loader) loader.classList.add('hidden');

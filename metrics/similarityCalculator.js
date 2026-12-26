@@ -1,41 +1,26 @@
 /**
  * @file metrics/similarityCalculator.js
  * @description Determines 'similarity' (positives) by looking up aligned pairs in a scoring matrix and checking if their score is greater than zero.
- * @pipelineLocation Post-computation metrics phase. Relies on scoringMatrix.js to classify positive evolutionary substitutions.
- * @changeImpact Changing the >0 threshold assumption will blur the line between neutral mutations and conserved mutations.
+ * @pipelineLocation Post-computation metrics phase.
+ *
+ * Denominator conventions:
+ * - Official EMBOSS (`needle`/`water`) and NCBI BLAST (`includeGaps = true`, default):
+ *     positives / totalAlignmentLength * 100
+ * - Non-gap residue pairs only (`includeGaps = false`):
+ *     positives / nonGapPositions * 100
  */
 import { getMatrixScore } from '../core/scoringMatrix.js';
 
-export function calculateSimilarity(alignedSeq1, alignedSeq2, matrixName) {
-    let positives = 0;
-    let validPositions = 0;
-
-    for (let i = 0; i < alignedSeq1.length; i++) {
-        const a = alignedSeq1[i];
-        const b = alignedSeq2[i];
-
-        if (a === '-' || b === '-') continue;
-
-        validPositions++;
-
-        try {
-            const score = getMatrixScore(a, b, matrixName);
-            if (score > 0) positives++;
-        } catch (err) {
-            continue;
-        }
-    }
-
-    if (validPositions === 0) return '0.00';
-    const pct = (positives / validPositions) * 100;
-    return isFinite(pct) ? pct.toFixed(2) : '0.00';
+export function calculateSimilarity(alignedSeq1, alignedSeq2, matrixName, includeGaps = true) {
+    return calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName, includeGaps).similarity;
 }
 
-export function calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName) {
+export function calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName, includeGaps = true) {
     let positives = 0;
     let validPositions = 0;
+    const totalLength = alignedSeq1 ? alignedSeq1.length : 0;
 
-    for (let i = 0; i < alignedSeq1.length; i++) {
+    for (let i = 0; i < totalLength; i++) {
         const a = alignedSeq1[i];
         const b = alignedSeq2[i];
 
@@ -51,10 +36,9 @@ export function calculateSimilarityDetailed(alignedSeq1, alignedSeq2, matrixName
         }
     }
 
-    const similarity = validPositions > 0
-        ? ((positives / validPositions) * 100).toFixed(2)
-        : '0.00';
+    const denominator = includeGaps ? totalLength : validPositions;
+    const pct = denominator > 0 ? (positives / denominator) * 100 : 0;
+    const similarity = isFinite(pct) ? pct.toFixed(2) : '0.00';
 
-    return { positives, validPositions, similarity };
+    return { positives, validPositions, totalLength, denominator, similarity };
 }
-

@@ -3,6 +3,9 @@
  * @description High-fidelity line-by-line pairwise character alignment renderer (the classic sequence map).
  * @pipeline The UI results controller calls this to inject fixed-width annotated text blocks showing matches, gaps (-), and highlighting chemical mismatches strictly.
  */
+import { getMatrixScore } from '../core/scoringMatrix.js';
+import { escapeHtml } from '../core/htmlEscape.js';
+
 export const renderSequenceMap = (result) => {
     const container = document.getElementById('alignmentViewer');
     if (!container) return;
@@ -22,6 +25,7 @@ export const renderSequenceMap = (result) => {
         legendEl.innerHTML = [
             ['#3b82f6', 'Seq_Alpha'],
             ['#22c55e', 'Seq_Beta'],
+            ['#f59e0b', 'Conservative (:)'],
             ['#ef4444', 'Mismatch'],
             ['#9ca3af', 'Gap'],
         ].map(([c, label]) =>
@@ -51,8 +55,11 @@ export const renderSequenceMap = (result) => {
         });
         window._alignmentViewerResizeAttached = true;
     }
-    const name1 = (window.currentS1Name || 'Seq_Alpha').substring(0, 12);
-    const name2 = (window.currentS2Name || 'Seq_Beta').substring(0, 12);
+    const name1 = escapeHtml((window.currentS1Name || 'Seq_Alpha').substring(0, 12));
+    const name2 = escapeHtml((window.currentS2Name || 'Seq_Beta').substring(0, 12));
+    const matrixName = result.metadata?.matrix || metrics.matrixName || 'BLOSUM62';
+    const customMatch = result.metadata?.customMatch;
+    const customMismatch = result.metadata?.customMismatch;
     const LABEL_W = '96px';
 
     let chunks = '';
@@ -80,23 +87,32 @@ export const renderSequenceMap = (result) => {
             const gapA = (a === '-');
             const gapB = (b === '-');
             const matched = (!gapA && !gapB && a === b);
-            const mismatched = (!gapA && !gapB && a !== b);
+            const pairScore = (!gapA && !gapB && !matched)
+                ? getMatrixScore(a, b, matrixName, customMatch, customMismatch)
+                : 0;
+            const conservative = (!gapA && !gapB && !matched && pairScore > 0);
+            const mismatched = (!gapA && !gapB && !matched && !conservative);
 
-            const c1 = gapA ? '#9ca3af' : mismatched ? '#ef4444' : '#3b82f6';
+            const c1 = gapA ? '#9ca3af' : conservative ? '#f59e0b' : mismatched ? '#ef4444' : '#3b82f6';
             const bold1 = (!gapA) ? '700' : '400';
 
-            const c2 = gapB ? '#9ca3af' : mismatched ? '#ef4444' : '#22c55e';
+            const c2 = gapB ? '#9ca3af' : conservative ? '#f59e0b' : mismatched ? '#ef4444' : '#22c55e';
             const bold2 = (!gapB) ? '700' : '400';
 
             const cellStyle = `display:inline-block;width:${CW}px;text-align:center;font-family:'Courier New',monospace;font-size:13px;`;
-            row1 += `<span style="${cellStyle}color:${c1};font-weight:${bold1};">${a}</span>`;
-            row2 += `<span style="${cellStyle}color:${c2};font-weight:${bold2};">${b}</span>`;
+            row1 += `<span style="${cellStyle}color:${c1};font-weight:${bold1};">${escapeHtml(a)}</span>`;
+            row2 += `<span style="${cellStyle}color:${c2};font-weight:${bold2};">${escapeHtml(b)}</span>`;
 
             const cStyle = `display:inline-block;width:${CW}px;height:${CON_H}px;position:relative;vertical-align:top;`;
             if (matched) {
                 conn += `<span style="${cStyle}">` +
                     `<span style="position:absolute;left:50%;transform:translateX(-50%);top:0;width:2px;height:100%;` +
                     `background:linear-gradient(to bottom,#3b82f6 0%,#22c55e 100%);border-radius:1px;"></span>` +
+                    `</span>`;
+            } else if (conservative) {
+                conn += `<span style="${cStyle}" title="Conservative substitution (score +${pairScore})">` +
+                    `<span style="position:absolute;left:50%;transform:translateX(-50%);top:3px;width:2px;height:calc(100% - 6px);` +
+                    `border-left:2px dashed #f59e0b;"></span>` +
                     `</span>`;
             } else if (mismatched) {
                 conn += `<span style="${cStyle}">` +

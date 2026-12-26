@@ -9,7 +9,9 @@ The Needleman-Wunsch (1970) algorithm computes the optimal global alignment betw
 ### Recurrence Relations
 Three matrices are computed simultaneously: $M$ (matches/mismatches), $I_A$ (insertions in sequence A), and $I_B$ (insertions in sequence B). 
 
-Let $g_o$ be the gap-open penalty, $g_e$ be the gap-extension penalty, and $S(a_i, b_j)$ be the substitution score from the chosen matrix (e.g., BLOSUM62 or EDNAFULL).
+Let $g_o$ be the gap-open penalty (first gap residue), $g_e$ be the gap-extension penalty (each subsequent residue), and $S(a_i, b_j)$ be the substitution score from the chosen matrix (e.g., `BLOSUM62`, `PAM250`, or `DNAFULL`/`EDNAFULL`).
+
+> **Gap Penalty Convention (EMBOSS Parity):** BioAlign-Pro uses the EMBOSS Gotoh affine formula where a contiguous gap of length $k$ incurs penalty $g_o + (k - 1) \cdot g_e$. For example, with default `-gapopen 10 -gapextend 0.5`, a 1-residue gap costs `10.0` and a 3-residue gap costs `11.0`.
 
 $$
 M(i,j) = \max \begin{cases} 
@@ -21,15 +23,15 @@ $$
 
 $$
 I_A(i,j) = \max \begin{cases}
-M(i-1, j) + g_o + g_e \\
-I_A(i-1, j) + g_e
+M(i-1, j) - g_o \\
+I_A(i-1, j) - g_e
 \end{cases}
 $$
 
 $$
 I_B(i,j) = \max \begin{cases}
-M(i, j-1) + g_o + g_e \\
-I_B(i, j-1) + g_e
+M(i, j-1) - g_o \\
+I_B(i, j-1) - g_e
 \end{cases}
 $$
 

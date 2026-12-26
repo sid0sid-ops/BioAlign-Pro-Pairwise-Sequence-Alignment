@@ -31,16 +31,16 @@ export function getDerivedUIState(state) {
         visibility.forceAdvancedOptionsOpen = true; // Auto-open for expert mode
     } else if (state.alignmentType === 'blast') {
         locks.gapMode = true;
-        labels.gapModeReason = "Locked to Linear by Karlin-Altschul statistics";
+        labels.gapModeReason = "Locked to NCBI Affine (gapOpen + k*gapExtend) for BLAST parity";
         visibility.gapModeSelector = true;
-        visibility.wordSize = false;
-        visibility.eValue = false;
+        visibility.wordSize = true;
+        visibility.eValue = true;
         visibility.database = false;
         visibility.forceAdvancedOptionsOpen = true;
     }
 
     // SEQUENCE SCORING TRUTH
-    if (state.gapMode === 'linear') {
+    if (state.gapMode === 'linear' || state.gapMode === 'ncbi_affine') {
         // NCBI Strict Mode (matches screenshots)
         visibility.scoringModeToggle = false;
         visibility.matrixSelector = false;
@@ -82,7 +82,8 @@ export function getDerivedUIState(state) {
     };
     labels.matrixHint = matrixHints[state.parameters.matrix] || "";
 
-    visibility.endGaps = (state.gapMode === 'affine');
+    // Terminal end gaps only apply to global affine (EMBOSS needle) alignments
+    visibility.endGaps = (state.gapMode === 'affine' && state.alignmentType === 'global');
 
     return { visibility, locks, labels };
 }

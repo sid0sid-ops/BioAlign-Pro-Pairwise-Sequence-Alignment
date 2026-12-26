@@ -1,4 +1,4 @@
-name: BioAlign-Pro Scientific Validation
+name: BioAlign-Pro Scientific Validation CI/CD
 
 on:
   push:
@@ -7,31 +7,59 @@ on:
     branches: [ "main", "master" ]
 
 jobs:
-  build-and-test:
-    name: Core Scientific Logic & Build Verification
+  validate-and-build:
+    name: Validate Algorithms, Parameters & Build (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22, 24]
+
     steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-    - name: Setup Node.js (v20)
-      uses: actions/setup-node@v4
-      with:
-        node-version: 20
-        cache: 'npm'
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
 
-    - name: Install Dependencies
-      run: npm ci
+      - name: Install Dependencies
+        run: npm ci
 
-    - name: Dynamic Programming Consistency Checks (Paths/Coordinates)
-      run: npm run test:dp
+      - name: ESLint Static Code Quality Check
+        run: npm run lint -- --quiet
 
-    - name: Exact Mathematical Equivalence Checks (Needle/Water benchmarks)
-      run: npm run test:score
+      - name: Module Syntax & Standards Check
+        run: npm run test:standards
 
-    - name: Contract & API Standard Conformance Checks
-      run: npm run test:standards
+      - name: Substitution Matrices (BLOSUM / PAM / DNAFULL / BLASTN)
+        run: npm run test:matrices
 
-    - name: Bundling & Packaging Engine
-      run: npm run build
+      - name: DP Algorithms & Exact Score Parity (NW / SW / BLAST)
+        run: npm run test:dp
+
+      - name: Karlin-Altschul Statistics & Metrics Validation
+        run: npm run test:score
+
+      - name: Algorithm & Sequence Type Switching (Protein <-> DNA)
+        run: npm run test:transitions
+
+      - name: Modular NCBI E-utilities API Tests
+        run: npm run test:ncbi
+
+      - name: EMBOSS End-Gaps, Heatmap & Export Integrity Tests
+        run: npm run test:exports
+
+      - name: Comparison Lab, Cell Inspector & Share Link Tests
+        run: npm run test:features
+
+      - name: Independent Gotoh Oracle & Invariant Parity Tests
+        run: npm run test:oracle
+
+      - name: Exhaustive 288-Case Accuracy & Metric Suite
+        run: npm run test:exhaustive
+
+      - name: Production Build Verification
+        run: npm run build

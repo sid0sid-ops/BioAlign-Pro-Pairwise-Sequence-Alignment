@@ -50,41 +50,49 @@ export const getMatrixScore = (a, b, matrixName, mSc, mmSc) => {
 
     if (a === 'X' || b === 'X') return 0;
 
-    if (matrixName === 'BLASTN' || (mSc !== undefined && mmSc !== undefined)) {
-        mSc = mSc !== undefined ? mSc : 2;
-        mmSc = mmSc !== undefined ? mmSc : -3;
-        if (a === 'N' || b === 'N') return 0;
+    if (matrixName === 'BLASTN' || matrixName === 'CUSTOM') {
+        const na = a === 'U' ? 'T' : a;
+        const nb = b === 'U' ? 'T' : b;
+        const matchScore = mSc !== undefined && mSc !== null && mSc !== '' ? Number(mSc) : 2;
+        const mismatchScore = mmSc !== undefined && mmSc !== null && mmSc !== '' ? Number(mmSc) : -3;
+        if (na === 'N' || nb === 'N') return 0;
         const isDna = true;
-        const ra = _resolveAmbig(a, isDna);
-        const rb = _resolveAmbig(b, isDna);
-        if (!ra && !rb) return a === b ? mSc : mmSc;
+        const ra = _resolveAmbig(na, isDna);
+        const rb = _resolveAmbig(nb, isDna);
+        if (!ra && !rb) return na === nb ? matchScore : mismatchScore;
 
-        const ac = ra || [a], bc = rb || [b];
+        const ac = ra || [na], bc = rb || [nb];
         let total = 0;
         for (const x of ac) for (const y of bc)
-            total += (x === y ? mSc : mmSc);
+            total += (x === y ? matchScore : mismatchScore);
         return Math.round(total / (ac.length * bc.length));
     }
 
-    let m = parsedMatrices[matrixName];
+    // Alias EMBOSS EDNAFULL name to DNAFULL matrix data
+    const resolvedMatrixName = matrixName === 'EDNAFULL' ? 'DNAFULL' : matrixName;
+    let m = parsedMatrices[resolvedMatrixName];
     if (!m) {
         console.warn(`BioAlign-Pro: Matrix '${matrixName}' not found. Falling back to BLOSUM62.`);
         matrixName = 'BLOSUM62';
         m = parsedMatrices[matrixName];
+    } else {
+        matrixName = resolvedMatrixName;
     }
 
     validateMatrix(matrixName, m);
     if (!m) return 0;
 
-    const isDna = (matrixName === 'BLASTN' || matrixName === 'DNAFULL');
-    const ra = _resolveAmbig(a, isDna);
-    const rb = _resolveAmbig(b, isDna);
+    const isDna = (matrixName === 'BLASTN' || matrixName === 'DNAFULL' || matrixName === 'EDNAFULL');
+    const na = isDna && a === 'U' ? 'T' : a;
+    const nb = isDna && b === 'U' ? 'T' : b;
+    const ra = _resolveAmbig(na, isDna);
+    const rb = _resolveAmbig(nb, isDna);
 
     if (!ra && !rb) {
-        return (m[a] && m[a][b] !== undefined) ? m[a][b] : 0;
+        return (m[na] && m[na][nb] !== undefined) ? m[na][nb] : 0;
     }
 
-    const ac = ra || [a], bc = rb || [b];
+    const ac = ra || [na], bc = rb || [nb];
     let total = 0, count = 0;
     for (const x of ac) for (const y of bc) {
         total += (m[x] && m[x][y] !== undefined) ? m[x][y] : 0;

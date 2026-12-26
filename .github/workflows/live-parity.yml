@@ -1,0 +1,44 @@
+name: Live NCBI Parity Check
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC
+  workflow_dispatch:
+
+jobs:
+  ncbi-live-parity:
+    name: Fetch Live NCBI HBA/HBB & Verify Alignment Math
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Verify Live NCBI E-utilities & EMBOSS/NCBI Parity
+        run: |
+          node --input-type=module -e "
+          import assert from 'node:assert/strict';
+          import { fetchSequenceFromNCBI } from './services/ncbiApi.js';
+          import { runAlignmentSync } from './core/alignmentEngine.js';
+
+          const hba = await fetchSequenceFromNCBI('NP_000549.1', 'protein');
+          const hbb = await fetchSequenceFromNCBI('NP_000509.1', 'protein');
+          const g = runAlignmentSync(hba.sequence, hbb.sequence, 'protein', 'affine', 10, 0.5, 'BLOSUM62', undefined, undefined, 'global', null, null);
+          const l = runAlignmentSync(hba.sequence, hbb.sequence, 'protein', 'affine', 10, 0.5, 'BLOSUM62', undefined, undefined, 'local', null, null);
+          const b = runAlignmentSync(hba.sequence, hbb.sequence, 'protein', 'ncbi_affine', 11, 1, 'BLOSUM62', undefined, undefined, 'blast', null, null);
+
+          assert.equal(g.stats.rawScore, 292.5);
+          assert.equal(g.similarity_percent, '60.40');
+          assert.equal(l.stats.rawScore, 293.5);
+          assert.equal(l.similarity_percent, '60.69');
+          assert.equal(b.stats.rawScore, 285);
+          console.log('[PASS] Live NCBI parity verified:', { global: g.stats.rawScore, local: l.stats.rawScore, blastp: b.stats.rawScore });
+          "

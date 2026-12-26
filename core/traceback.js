@@ -106,9 +106,12 @@ export function performTraceback(s1, s2, dp, matrixName, customMatch, customMism
                 if (score > 0) positives++;
 
                 // Which matrix led us to M?
-                // tbM is 0 (M), 1 (Ix), or 2 (Iy)
-                currentState = tbM === 0 ? ALIGNMENT_TB.DIAGONAL : (tbM === 1 ? ALIGNMENT_TB.UP : ALIGNMENT_TB.LEFT);
+                // tbM is 0 (M), 1 (Ix), 2 (Iy), or 3 (STOP — local alignment restart)
+                currentState = tbM === 3
+                    ? ALIGNMENT_TB.STOP
+                    : (tbM === 0 ? ALIGNMENT_TB.DIAGONAL : (tbM === 1 ? ALIGNMENT_TB.UP : ALIGNMENT_TB.LEFT));
                 i--; j--;
+                if (isLocal && currentState === ALIGNMENT_TB.STOP) break;
             }
             else if (currentState === ALIGNMENT_TB.UP) {
                 aligned1 = s1[i - 1] + aligned1; aligned2 = '-' + aligned2;

@@ -17,23 +17,7 @@ import { jukesCantorDistance, poissonDistance } from '../metrics/phylogenetics.j
 
 const VISUAL_LIMIT = 160_000;
 
-let _worker = null;
-let _workerOk = true;
-
-function _getWorker() {
-    if (!_workerOk) return null;
-    if (_worker) return _worker;
-    try {
-        _worker = new Worker(new URL('../core/alignmentWorker.js', import.meta.url), { type: 'module' });
-        _worker.onerror = () => { _workerOk = false; _worker = null; };
-        return _worker;
-    } catch {
-        _workerOk = false;
-        return null;
-    }
-}
-
-export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh = null, onProgress = null) {
+export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh = null, onProgress = null, endGapOptions = null) {
     const isLocal = algoType === 'local' || algoType === 'blast';
     const strictMode = determineMode(seqType, isLocal, gapMath, matrixName);
 
@@ -46,8 +30,12 @@ export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, mat
     const openNum = parseFloat(gapOp) || Number(gapOp);
     const exNum = parseFloat(gapEx) || Number(gapEx);
 
+    const useCustomScores = matrixName === 'BLASTN' || matrixName === 'CUSTOM';
+    const effMatch = useCustomScores && customMatch !== undefined && customMatch !== null && customMatch !== '' ? Number(customMatch) : undefined;
+    const effMismatch = useCustomScores && customMismatch !== undefined && customMismatch !== null && customMismatch !== '' ? Number(customMismatch) : undefined;
+
     const algorithmFn = ALGORITHM_MAP[algoType] ?? smithWaterman;
-    const result = algorithmFn(seq1, seq2, gapMath, openNum, exNum, matrixName, customMatch, customMismatch, onProgress);
+    const result = algorithmFn(seq1, seq2, gapMath, openNum, exNum, matrixName, effMatch, effMismatch, onProgress, endGapOptions);
 
     const { dp, tb } = result;
     const cellCount = (dp.n + 1) * (dp.m + 1);
@@ -60,7 +48,8 @@ export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, mat
 
     let similarityPercent = null;
     if (seqType === 'protein' && tb.length > 0) {
-        similarityPercent = calculateSimilarity(tb.alignedSeq1, tb.alignedSeq2, matrixName);
+        // Both EMBOSS (needle/water) and NCBI BLAST divide positives by total alignment length (including gaps)
+        similarityPercent = calculateSimilarity(tb.alignedSeq1, tb.alignedSeq2, matrixName, true);
     }
 
     let statsAvailable = false;
@@ -68,13 +57,13 @@ export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, mat
     let bitScoreVal = null;
     let eValueVal = null;
 
-    if (isLocal && gapMath === 'linear') {
-        const sv = isStatsValid(gapMath, algoType, matrixName, openNum, exNum);
+    if (isLocal) {
+        const sv = isStatsValid(gapMath, algoType, matrixName, openNum, exNum, effMatch, effMismatch);
         statsAvailable = sv.valid;
         statsReason = sv.reason || null;
 
         if (sv.valid) {
-            const stats = calculateStatistics(dp.rawScore, seq1.length, seq2.length, matrixName, openNum, exNum, databaseSize);
+            const stats = calculateStatistics(dp.rawScore, seq1.length, seq2.length, matrixName, openNum, exNum, databaseSize, effMatch, effMismatch);
             if (stats) {
                 // Ensure they are numbers not strings for strict API formats
                 bitScoreVal = Number(stats.bitScore);
@@ -111,6 +100,13 @@ export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, mat
             gapModel: gapMath,
             gapOpen: openNum,
             gapExtend: exNum,
+            penalizeEndGaps: endGapOptions?.penalizeEndGaps ?? false,
+            endGapOpen: endGapOptions?.endGapOpen ?? openNum,
+            endGapExtend: endGapOptions?.endGapExtend ?? exNum,
+            seedHits: result.seedHits ?? null,
+            wordSize: result.wordSize ?? null,
+            customMatch: effMatch,
+            customMismatch: effMismatch,
             timestamp: new Date().toISOString()
         },
         tracePath: sendVisual ? tb.tracePath : [],
@@ -164,45 +160,9 @@ export function runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, mat
     return finalResult;
 }
 
-export const runAlignment = (seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh) => {
-    const worker = null;
-
-    if (worker) {
-        return new Promise((resolve, reject) => {
-            const id = `${Date.now()}-${Math.random()}`;
-            let settled = false;
-
-            const settle = (fn) => {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timer);
-                worker.removeEventListener('message', onMessage);
-                fn();
-            };
-
-            const onMessage = (e) => {
-                if (e.data.id !== id) return;
-                settle(() => {
-                    if (e.data.success) resolve(e.data.result);
-                    else reject(new Error(e.data.error));
-                });
-            };
-
-            const timer = setTimeout(() => {
-                settle(() => {
-                    console.warn('BioAlign-Pro: worker timeout - falling back to sync computation.');
-                    try { resolve(runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh)); }
-                    catch (err) { reject(err); }
-                });
-            }, 5000);
-
-            worker.addEventListener('message', onMessage);
-            worker.postMessage({ id, seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh });
-        });
-    }
-
+export const runAlignment = (seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh, endGapOptions = null) => {
     return Promise.resolve().then(() =>
-        runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh)
+        runAlignmentSync(seq1, seq2, seqType, gapMath, gapOp, gapEx, matrixName, customMatch, customMismatch, algoType, databaseSize, expectThresh, null, endGapOptions)
     );
 };
 
